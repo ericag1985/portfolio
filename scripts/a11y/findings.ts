@@ -291,7 +291,7 @@ export type Report = {
   fixLog: FixLogEntry[];
   state: IdState;
   blocking: number;
-  /** True when this run had no agent output and the last one was reused. */
+  /** True when this run had no agent output (any earlier output was reused). */
   agentStale: boolean;
 };
 
@@ -306,7 +306,7 @@ export function buildReport(input: BuildInput): Report {
   // No agent output (the agent was skipped or failed) means no change to
   // what the agent said last time: its findings stay open and its verdicts
   // stand, and nothing it found is logged as fixed.
-  const agentStale = input.agent === undefined && prev.lastAgent !== undefined;
+  const agentStale = input.agent === undefined;
   const agent = input.agent ?? prev.lastAgent;
 
   // axe's own impact for each key, so a confirmed contrast item can block.

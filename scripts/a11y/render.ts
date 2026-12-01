@@ -167,7 +167,7 @@ export function renderComment(report: Report): string {
 
   if (report.agentStale) {
     out.push(
-      "⚠️ Agent review didn't run on this commit; its earlier findings weren't re-checked.",
+      "⚠️ Agent review didn't run on this commit; its findings weren't re-checked.",
       '',
     );
   }

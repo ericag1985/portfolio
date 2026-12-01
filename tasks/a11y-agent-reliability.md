@@ -31,7 +31,7 @@ The agent step passes `allowed_bots: 'claude[bot],github-actions[bot]'` to
   - verdicts and wording on axe items stay as they were
   - nothing from the agent is logged as fixed
 - The report then shows this line under the commit line:
-  `⚠️ Agent review didn't run on this commit; its earlier findings weren't re-checked.`
+  `⚠️ Agent review didn't run on this commit; its findings weren't re-checked.`
 - An `agent.json` that exists but is `{}` (no changed targets) counts as a
   run.
 

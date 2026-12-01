@@ -311,6 +311,14 @@ describe('buildReport', () => {
     );
   });
 
+  it('warns when the agent did not run on the first scan', () => {
+    const report = buildReport({ head: fixedScan, base: baseScan });
+    expect(report.agentStale).toBe(true);
+    expect(renderComment(report)).toContain(
+      "⚠️ Agent review didn't run on this commit",
+    );
+  });
+
   it('counts empty agent output as a run', () => {
     const report = buildReport({
       head: fixedScan,
