@@ -85,8 +85,11 @@ across runs.
 - **New serious or critical findings block.** The workflow adds
   `a11y-blocked`, the check fails, and the PR doesn't go to Grok.
 - **Once the report is clean** (and the PR isn't a draft), the workflow
-  removes `a11y-blocked`, adds `needs-review`, and pings Grok. Grok reads the
-  report as part of its review and doesn't re-flag what it already says.
+  removes `a11y-blocked`, adds `needs-review`, and pings Grok. If the report
+  came back clean while the PR was still a draft, `claude.yml` adds
+  `needs-review` when Claude marks it ready. `needs-review` never goes on a
+  UI PR before a clean report. Grok reads the report as part of its review
+  and doesn't re-flag what it already says.
 
 To fix findings, anyone with write access comments with the IDs, one line
 per ID when giving text:

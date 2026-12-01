@@ -82,7 +82,7 @@ jobs:
         if: env.SAME_REPO == 'true'
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
-            --jq '[.[] | select(.body | startswith("<!-- a11y-report -->"))][0].body // ""' \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- a11y-report -->")))][0].body // ""' \
             > a11y-report/previous.md
 
       # The agent only writes a11y-report/agent.json. If it fails, the report
@@ -99,6 +99,14 @@ jobs:
             --allowedTools "Read,Glob,Grep,Write"
             --disallowedTools "Bash"
 
+      # The agent may only produce a11y-report/agent.json. Undo anything else
+      # it touched before scripts with a write token run.
+      - name: Discard agent edits outside a11y-report
+        if: env.SAME_REPO == 'true'
+        run: |
+          git checkout -- .
+          git clean -fdq
+
       - name: Render report
         run: |
           npm run a11y:render
@@ -108,7 +116,7 @@ jobs:
         if: env.SAME_REPO == 'true'
         run: |
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
-            --jq '[.[] | select(.body | startswith("<!-- a11y-report -->"))][0].id // empty')
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- a11y-report -->")))][0].id // empty')
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@a11y-report/comment.md > /dev/null
           else
@@ -116,8 +124,9 @@ jobs:
           fi
 
       # Blockers hold the PR back from review. A clean report hands it to
-      # Grok, but only once the PR is out of draft (Claude marks it ready at
-      # the end of its round, which re-runs this workflow).
+      # Grok, but only once the PR is out of draft. If Claude marks it ready
+      # after this runs, claude.yml adds needs-review instead (whichever
+      # finishes last hands off).
       - name: Hand off
         if: env.SAME_REPO == 'true'
         env:
