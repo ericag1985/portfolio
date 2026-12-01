@@ -43,7 +43,7 @@ export function Experience() {
       </p>
       {employers.map((employer, index) => (
         <Fragment key={employer.name}>
-          {index > 0 ? <hr className="employer-rule" /> : null}
+          {index > 0 ? <hr className="item-rule" /> : null}
           <article className="employer">
             <h3>{employer.name}</h3>
             <p className="meta">
@@ -86,7 +86,11 @@ export function WorkDemos() {
   return (
     <section id="work-demos" aria-labelledby="work-demos-heading">
       <h2 id="work-demos-heading">Work demos</h2>
-      <section id="component-lab" aria-labelledby="component-lab-heading">
+      <section
+        id="component-lab"
+        className="demo"
+        aria-labelledby="component-lab-heading"
+      >
         <h3 id="component-lab-heading">Component lab</h3>
         <p>
           A small design system, documented in Storybook the same way I document
@@ -112,7 +116,12 @@ export function WorkDemos() {
           ))}
         </ul>
       </section>
-      <section id="a11y-checker" aria-labelledby="a11y-checker-heading">
+      <hr className="item-rule" />
+      <section
+        id="a11y-checker"
+        className="demo"
+        aria-labelledby="a11y-checker-heading"
+      >
         <h3 id="a11y-checker-heading">Accessibility checker</h3>
         <p>{a11yCheckerText}</p>
         <ul className="card-list">
