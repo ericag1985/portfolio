@@ -34,6 +34,60 @@ function raw(
   };
 }
 
+/** An axe "incomplete" result: axe couldn't decide, so a human or the agent must. */
+function maybe(
+  rule: string,
+  where: Where,
+  help: string,
+  tags: string[],
+  selector: string,
+): RawFinding {
+  return {
+    key: axeKey(rule, where, 'incomplete'),
+    source: 'axe',
+    result: 'incomplete',
+    rule,
+    ruleUrl: `https://dequeuniversity.com/rules/axe/4.14/${rule}`,
+    help,
+    tags,
+    impact: 'serious',
+    where,
+    theme: 'light',
+    selectors: [selector],
+  };
+}
+
+export const contrastHelp =
+  'Elements must meet minimum color contrast ratio thresholds';
+const contrastTags = ['cat.color', 'wcag2aa', 'wcag143'];
+
+/** The agent confirms this one. */
+export const confirmMaybe = maybe(
+  'color-contrast',
+  { kind: 'story', name: 'Card / Hover' },
+  contrastHelp,
+  contrastTags,
+  '.ds-card__note',
+);
+/** The agent dismisses this one. */
+export const dismissMaybe = maybe(
+  'color-contrast',
+  { kind: 'story', name: 'Hero / Default' },
+  contrastHelp,
+  contrastTags,
+  '.hero__title',
+);
+/** The agent gives no verdict on this one. */
+export const openMaybe = maybe(
+  'color-contrast',
+  { kind: 'story', name: 'Badge / Default' },
+  contrastHelp,
+  contrastTags,
+  '.ds-badge',
+);
+
+const maybes = [confirmMaybe, dismissMaybe, openMaybe];
+
 const button: Where = { kind: 'story', name: 'Button / IconOnly' };
 const card: Where = { kind: 'story', name: 'Card / Muted' };
 const page: Where = { kind: 'page', name: 'Portfolio' };
@@ -106,6 +160,7 @@ export const blockedScan: ScanResult = {
     landmark,
     headingOrder('light'),
     headingOrder('dark'),
+    ...maybes,
   ],
 };
 
@@ -113,7 +168,7 @@ export const blockedScan: ScanResult = {
 export const fixedScan: ScanResult = {
   meta: meta('e4f5a6b7c8d'),
   targets: [],
-  findings: [landmark, headingOrder('light'), headingOrder('dark')],
+  findings: [landmark, headingOrder('light'), headingOrder('dark'), ...maybes],
 };
 
 export const agentOutput: AgentOutput = {
@@ -128,6 +183,19 @@ export const agentOutput: AgentOutput = {
       fix: 'needs-input',
     },
   ],
+  incomplete: {
+    [confirmMaybe.key]: {
+      verdict: 'confirm',
+      reason: 'Grey #9a9a9a on white measures about 2.8:1.',
+      summary: 'Card note text is too light, about 2.8:1',
+      fixHint: 'Use --ds-color-text-secondary (4.6:1).',
+    },
+    [dismissMaybe.key]: {
+      verdict: 'dismiss',
+      reason:
+        'Text sits on a solid dark band, about 12:1; axe saw the image behind it.',
+    },
+  },
   notes: {
     [buttonName('light').key]: {
       summary: 'Icon-only button has no name',

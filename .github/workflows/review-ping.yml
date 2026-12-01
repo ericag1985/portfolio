@@ -1,0 +1,32 @@
+name: Review ping
+
+# Pings the review routine when `needs-review` is added from outside the
+# runner (for example, a local session with Erica's gh auth). Labels set with
+# github.token (claude.yml, a11y.yml) don't trigger workflows, so those paths
+# ping on their own and this never double-pings them.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Ping reviewer
+    if: >-
+      github.event.label.name == 'needs-review' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Alice for review
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
+          WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
+        run: |
+          [ -n "$WEBHOOK_URL" ] || exit 0
+          curl -fsS -X POST "$WEBHOOK_URL" \
+            -H "Authorization: $WEBHOOK_AUTH" \
+            -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
