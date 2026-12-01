@@ -9,19 +9,20 @@ Use JSDoc for anything non-obvious (why, constraints, accessibility behavior); d
 
 ## Workflow
 
-Grok plans > Claude codes > Grok reviews > Claude fixes > Grok stamps >
+Claude plans > Claude codes > Grok reviews > Claude fixes > Grok stamps >
 Grok or Erica merges.
 
 Roles:
 
-- **Erica** decides what gets built, settles every **Erica decides** item,
-  and merges anything that isn't low-risk (see Merge).
-- **Grok** (Grok Bot) plans and reviews: writes specs, reviews PRs, stamps,
-  and merges low-risk PRs. It never writes or edits code, runs builds, or
-  pushes anything except `tasks/` files.
-- **Claude** (Claude Code, run by `.github/workflows/claude.yml` when a
-  comment mentions `@claude`) builds from specs and review fix lists and
-  pushes to the PR's branch. It doesn't review, stamp, or merge.
+- **Erica** decides what gets built, approves every spec, settles every
+  **Erica decides** item, and merges anything that isn't low-risk (see
+  Merge).
+- **Claude** (Claude Code, in a session with Erica or run by
+  `.github/workflows/claude.yml` when a comment mentions `@claude`) writes
+  specs, builds from them, fixes from review fix lists, and pushes to the
+  PR's branch. It doesn't review, stamp, or merge.
+- **Grok** (Grok Bot) reviews PRs, stamps, and merges low-risk PRs. It never
+  writes specs, writes or edits code, runs builds, or pushes anything.
 
 All state lives in GitHub (specs, PRs, comments, labels). Don't rely on chat
 history. Each piece of work is one draft PR, and every handoff is a comment or
@@ -35,25 +36,27 @@ a label on it:
 
 ### Plan
 
-1. Grok drafts the spec in chat with Erica. Nothing goes to GitHub until
-   Erica approves it.
-2. Grok creates `feat/<name>` from `main`, commits the approved spec as
+1. Claude drafts the spec in a session with Erica. Nothing goes to GitHub
+   until Erica approves it.
+2. Claude creates `feat/<name>` from `main`, commits the approved spec as
    `tasks/<name>.md` (the first commit), pushes the branch, and opens a draft
    PR titled with the spec's goal.
-3. Grok starts the build with a PR comment:
+3. Claude builds right away in the same session (see Build). To build later
+   on the runner instead, anyone can comment
    `@claude build this PR from its spec`.
 
 A spec has these sections: Goal, Inputs, API (if any), Files touched,
 Acceptance criteria (checkboxes), and Out of scope. If the spec has to change
-mid-build, Grok edits `tasks/<name>.md` on the same branch.
+mid-build, Claude edits `tasks/<name>.md` on the same branch and says why in
+the PR description. Scope changes need Erica's OK.
 
 ### Build
 
-1. On `@claude`, Claude builds on the PR's branch. It reads `AGENTS.md`, the
-   spec, the files it names, and the component-authoring skill, not the rest
-   of the repo.
-2. Before pushing, Claude runs the checks in the spec's Done section on the
-   runner and fixes what fails.
+1. Claude builds on the PR's branch. It reads `AGENTS.md`, the spec, the
+   files it names, and the component-authoring skill, not the rest of the
+   repo.
+2. Before pushing, Claude runs the checks in the spec's Done section and
+   fixes what fails.
 3. Claude ends every build or fix round the same way, even when something
    is unfinished:
    - Update the PR description: tick each criterion that's met, and add a
