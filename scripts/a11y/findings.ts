@@ -190,30 +190,59 @@ function lintDrafts(files: LintFile[], cwd: string): Draft[] {
   return [...byKey.values()];
 }
 
+type AgentFinding = NonNullable<AgentOutput['findings']>[number];
+
+/**
+ * An agent finding's identity is where it is (story or page, and element),
+ * not the name the agent gives the problem: that name varies from run to
+ * run, and a new name would read as one issue fixed and another found.
+ */
+export function agentKey(item: AgentFinding, rule?: string): string {
+  return keyOf([
+    'agent',
+    item.where.kind,
+    item.where.name,
+    item.selector ?? item.rule,
+    rule,
+  ]);
+}
+
+/** The key before #26 showed rule names drifting; used to migrate state. */
+function legacyAgentKey(item: AgentFinding): string {
+  return keyOf([
+    'agent',
+    item.rule,
+    item.where.kind,
+    item.where.name,
+    item.selector,
+  ]);
+}
+
 function agentDrafts(agent: AgentOutput): Draft[] {
-  return (agent.findings ?? []).map((item) => ({
-    key: keyOf([
-      'agent',
-      item.rule,
-      item.where.kind,
-      item.where.name,
-      item.selector,
-    ]),
-    source: 'agent',
-    rule: item.rule,
-    wcag: (item.wcag ?? [])
-      .map(criterion)
-      .filter((value): value is Criterion => value !== null),
-    impact: 'review',
-    where: item.where,
-    themes: [],
-    selector: item.selector,
-    more: 0,
-    summary: item.summary,
-    fixHint: item.fixHint,
-    status: 'new',
-    fix: item.fix ?? 'judgment',
-  }));
+  const used = new Set<string>();
+  return (agent.findings ?? []).map((item) => {
+    let key = agentKey(item);
+    // Two problems on one element in one run stay separate.
+    if (used.has(key)) key = agentKey(item, item.rule);
+    used.add(key);
+    return {
+      key,
+      source: 'agent',
+      rule: item.rule,
+      wcag: (item.wcag ?? [])
+        .map(criterion)
+        .filter((value): value is Criterion => value !== null),
+      impact: 'review',
+      where: item.where,
+      themes: [],
+      selector: item.selector,
+      more: 0,
+      summary: item.summary,
+      fixHint: item.fixHint,
+      status: 'new',
+      fix: item.fix ?? 'judgment',
+    };
+  });
 }
 
 const marker = /<!-- a11y-ids (\{.*?\}) -->/s;
@@ -376,6 +405,25 @@ export function buildReport(input: BuildInput): Report {
     fixed: { ...prev.fixed },
     lastAgent: agent,
   };
+
+  // Agent findings stored under the old, rule-based key move to the new
+  // one with their ID, so the switch doesn't renumber or "fix" them.
+  let prevOpen = prev.open;
+  for (const item of prev.lastAgent?.findings ?? []) {
+    const oldKey = legacyAgentKey(item);
+    const newKey = agentKey(item);
+    const id = prev.ids[oldKey];
+    if (!id || oldKey === newKey || state.ids[newKey]) continue;
+    state.ids[newKey] = id;
+    if (oldKey in prevOpen) {
+      prevOpen = Object.fromEntries(
+        Object.entries(prevOpen).map(([key, summary]) => [
+          key === oldKey ? newKey : key,
+          summary,
+        ]),
+      );
+    }
+  }
   const findings: Finding[] = sortDrafts(drafts).map((draft) => {
     let id = state.ids[draft.key];
     if (!id) {
@@ -404,9 +452,15 @@ export function buildReport(input: BuildInput): Report {
     ),
   );
   const sha = head.meta.sha;
-  for (const [key, summary] of Object.entries(prev.open)) {
-    if (key in state.open || dismissedNow.has(key) || !prev.ids[key]) continue;
-    state.fixed[key] ??= { id: prev.ids[key], summary, sha };
+  // Confirmed last run and dismissed now: the problem was fixed, not
+  // misjudged, so it goes in the log rather than under "Dismissed".
+  const confirmedBefore = (key: string) =>
+    prev.lastAgent?.incomplete?.[key]?.verdict === 'confirm';
+  for (const [key, summary] of Object.entries(prevOpen)) {
+    const id = state.ids[key] ?? prev.ids[key];
+    if (key in state.open || !id) continue;
+    if (dismissedNow.has(key) && !confirmedBefore(key)) continue;
+    state.fixed[key] ??= { id, summary, sha };
   }
   for (const finding of findings) {
     if (finding.status === 'fixed') {

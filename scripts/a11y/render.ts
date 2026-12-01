@@ -118,7 +118,10 @@ function details(summary: string, lines: string[]): string[] {
 
 export function renderComment(report: Report): string {
   const { meta, findings, fixLog, state } = report;
-  const dismissed = findings.filter((f) => f.dismissed !== undefined);
+  // Confirmed earlier and dismissed now is shown as fixed, not dismissed.
+  const dismissed = findings.filter(
+    (f) => f.dismissed !== undefined && !(f.key in state.fixed),
+  );
   const open = findings.filter(
     (finding) => finding.status !== 'fixed' && finding.dismissed === undefined,
   );
