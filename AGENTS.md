@@ -10,19 +10,19 @@ Use JSDoc for anything non-obvious (why, constraints, accessibility behavior); d
 ## Workflow
 
 Claude plans > Claude codes > Grok reviews > Claude fixes > Grok stamps >
-Grok or Erica merges.
+Erica merges, or Grok does once she says yes.
 
 Roles:
 
 - **Erica** decides what gets built, approves every spec, settles every
   **Erica decides** item, and merges anything that isn't low-risk (see
-  Merge).
+  Merge). Nothing merges without her explicit yes.
 - **Claude** (Claude Code, in a session with Erica or run by
   `.github/workflows/claude.yml` when a comment mentions `@claude`) writes
   specs, builds from them, fixes from review fix lists, and pushes to the
   PR's branch. It doesn't review, stamp, or merge.
-- **Grok** (Grok Bot) reviews PRs, stamps, and merges low-risk PRs. It never
-  writes specs, writes or edits code, runs builds, or pushes anything.
+- **Grok** (Grok Bot) reviews PRs and stamps them. It merges a low-risk PR only
+  after Erica says yes. It never writes specs, writes or edits code, runs builds, or pushes anything.
 
 All state lives in GitHub (specs, PRs, comments, labels). Don't rely on chat
 history. Each piece of work is one draft PR, and every handoff is a comment or
@@ -55,8 +55,8 @@ the PR description. Scope changes need Erica's OK.
 1. Claude builds on the PR's branch. It reads `AGENTS.md`, the spec, the
    files it names, and the component-authoring skill, not the rest of the
    repo.
-2. Before pushing, Claude runs the checks in the spec's Done section and
-   fixes what fails.
+2. Before pushing, Claude runs the checks listed in the spec's Acceptance
+   criteria and fixes what fails.
 3. Claude ends every build or fix round the same way, even when something
    is unfinished:
    - Update the PR description: tick each criterion that's met, and add a
@@ -73,7 +73,10 @@ them. Erica checks visuals in Storybook herself.
 
 ### Review
 
-1. Grok picks up PRs labeled `needs-review` and removes the label. It reads
+1. Grok picks up PRs labeled `needs-review` and removes the label. Its
+   routine wakes on PR opened, pushed, or commented, not on label added, so
+   after adding `needs-review`, a push or a comment is what triggers the
+   review. It reads
    the diff, the spec, and the CI result, not the whole repo.
 2. Grok posts one batched review per round: inline comments, plus a summary
    that tags each item **Fix before merge**, **Erica decides**, or **Nit**.
@@ -99,9 +102,10 @@ commits before stamping again.
 
 Squash merge, then delete the branch.
 
-- **Grok may merge** a stamped PR when it is low-risk: it changes only docs,
-  tests, stories, or `tasks/`, and touches no component code, tokens, CI, or
-  dependencies.
+- **Grok may merge** a stamped PR only when it is low-risk (it changes only
+  docs, tests, stories, or `tasks/`, and touches no component code, tokens,
+  CI, or dependencies) **and** Erica has said an explicit yes to merging it.
+  Without that yes, Grok leaves it for her.
 - **Erica merges** everything else, after the stamp.
 - When in doubt, it's Erica's.
 
