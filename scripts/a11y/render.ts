@@ -126,6 +126,11 @@ export function renderComment(report: Report): string {
   const existingBlocking = existing.filter(
     (finding) => finding.impact === 'critical' || finding.impact === 'serious',
   );
+  // "Needs a look" items already on main are listed below, not counted as
+  // should-fix.
+  const existingShouldFix = existing.filter(
+    (finding) => finding.impact === 'moderate' || finding.impact === 'minor',
+  );
 
   const verdict = blocking.length
     ? `### ❌ Accessibility: ${plural(blocking.length, 'new issue blocks', 'new issues block')} merge`
@@ -161,7 +166,7 @@ export function renderComment(report: Report): string {
       '|                    | New in this PR | Already on main |',
       '| ------------------ | -------------- | --------------- |',
       `| Blocks merge       | **${blocking.length}** | ${existingBlocking.length} |`,
-      `| Should fix         | ${shouldFix.length} | ${existing.length - existingBlocking.length} |`,
+      `| Should fix         | ${shouldFix.length} | ${existingShouldFix.length} |`,
       `| Needs a human look | ${review.length} | – |`,
       '',
     );
