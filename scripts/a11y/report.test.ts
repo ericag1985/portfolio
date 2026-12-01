@@ -177,7 +177,7 @@ describe('buildReport', () => {
     expect(back.blocking).toBe(2);
   });
 
-  it('drops a logged item from the fix log when it comes back dismissed', () => {
+  it('keeps a logged item in the fix log when it comes back dismissed', () => {
     const key = dismissMaybe.key;
     const confirmedAgent = {
       incomplete: {
@@ -211,10 +211,13 @@ describe('buildReport', () => {
       agent: agentOutput,
       previous: renderComment(fixed),
     });
-    expect(dismissed.state.fixed).not.toHaveProperty(key);
+    expect(dismissed.state.fixed).toHaveProperty(key);
     expect(
       dismissed.findings.find((f) => f.key === key)?.dismissed,
     ).toBeDefined();
+    expect(dismissedSection(renderComment(dismissed))).not.toContain(
+      fixed.state.fixed[key].id,
+    );
   });
 
   it('gives a new finding the next number', () => {
@@ -419,6 +422,30 @@ describe('buildReport', () => {
     });
     expect(report.fixLog.map((entry) => entry.id)).toEqual(['A11Y-5']);
     expect(dismissedSection(renderComment(report))).not.toContain('A11Y-5');
+  });
+
+  it('keeps a fixed item in the log when the agent dismisses it again', () => {
+    const dismiss = {
+      ...agentOutput,
+      incomplete: {
+        ...agentOutput.incomplete,
+        [confirmMaybe.key]: { verdict: 'dismiss' as const, reason: 'Fixed.' },
+      },
+    };
+    const second = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: dismiss,
+      previous: renderComment(blocked),
+    });
+    const third = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: dismiss,
+      previous: renderComment(second),
+    });
+    expect(third.fixLog.map((entry) => entry.id)).toEqual(['A11Y-5']);
+    expect(dismissedSection(renderComment(third))).not.toContain('A11Y-5');
   });
 
   it('keeps a first-time dismissal under Dismissed', () => {

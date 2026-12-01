@@ -444,12 +444,10 @@ export function buildReport(input: BuildInput): Report {
     findings.filter((f) => f.dismissed !== undefined).map((f) => f.key),
   );
 
-  // An item that comes back leaves the log: open again with the same ID, or
-  // listed as dismissed. Either way it isn't "fixed".
+  // An item that comes back open leaves the log. One the agent merely
+  // dismisses again stays logged as fixed, so it doesn't flip to "Dismissed".
   state.fixed = Object.fromEntries(
-    Object.entries(state.fixed).filter(
-      ([key]) => !(key in state.open) && !dismissedNow.has(key),
-    ),
+    Object.entries(state.fixed).filter(([key]) => !(key in state.open)),
   );
   const sha = head.meta.sha;
   // Confirmed last run and dismissed now: the problem was fixed, not
