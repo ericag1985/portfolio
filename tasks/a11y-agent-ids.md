@@ -48,7 +48,8 @@ the agent". Items dismissed the first time they're seen stay under
 ## Files touched
 
 - `tasks/a11y-agent-ids.md`
-- `scripts/a11y/findings.ts`, `render.ts`, `agent-prompt.md`
+- `scripts/a11y/findings.ts`, `render.ts`, `agent-prompt.md` (a new step:
+  reuse last run's `where.name` and `selector`)
 - `scripts/a11y/report.test.ts`, `fixtures.ts`, `__golden__/*.md` if they
   change
 
@@ -70,5 +71,5 @@ the agent". Items dismissed the first time they're seen stay under
 - Cleaning up the bad A11Y-5 and A11Y-8 entries that the earlier run
   already wrote to #26's fix log. They predate this fix.
 
-Built on the demo branch (#26) at Erica's request, so #26's next run tests
-it. It ships to `main` through its own PR.
+Built in #28 at Erica's request, alongside the hand-off change. After merge,
+the next run on #26 checks the last criterion.

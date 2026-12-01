@@ -45,7 +45,14 @@ All in `a11y-report/`:
    target, add a `notes` entry keyed by its `key`, with a plain-language
    `summary` and a one-line `fixHint`. Don't add these as `findings`.
 
-4. **Go through the checklist** on every changed target, using the
+4. **Reuse what you found before.** If `a11y-report/previous.md` exists,
+   its hidden `<!-- a11y-ids {...} -->` JSON has `lastAgent.findings`: what
+   the agent reported on the last run. For each of those problems that's
+   still there, report it again with the same `where.name` and `selector`,
+   copied exactly, so it keeps its ID. Don't drop a problem that's still
+   there, and don't report one that's gone.
+
+5. **Go through the checklist** on every changed target, using the
    accessibility tree, the screenshot, and the source. For each item, either
    add a finding or move on. Don't repeat anything axe already reports.
    - **Images:** alt text that doesn't describe the image (such as
