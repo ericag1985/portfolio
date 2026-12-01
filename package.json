@@ -8,6 +8,8 @@
   },
   "scripts": {
     "tokens:build": "node --experimental-strip-types --disable-warning=ExperimentalWarning src/component-lab/tokens/build.ts",
+    "a11y:scan": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/a11y/scan.ts",
+    "a11y:render": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/a11y/report.ts",
     "tokens:check": "npm run tokens:build && git diff --exit-code -- src/component-lab/tokens/tokens.css",
     "prebuild": "npm run tokens:build",
     "pre-storybook": "npm run tokens:build",

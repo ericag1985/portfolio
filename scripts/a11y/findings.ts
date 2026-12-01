@@ -1,0 +1,350 @@
+import { createHash } from 'node:crypto';
+import { relative } from 'node:path';
+
+import { criteriaForLintRule, criteriaFromTags, criterion } from './wcag.ts';
+import type {
+  AgentOutput,
+  Criterion,
+  Finding,
+  FixKind,
+  IdState,
+  Impact,
+  LintFile,
+  RawFinding,
+  ScanResult,
+  Theme,
+  Where,
+} from './types.ts';
+
+/**
+ * A finding's identity. Theme is left out on purpose so the same issue in
+ * light and dark is one finding, and the selector is left out for tool
+ * findings so one rule failing on several elements in one place is one
+ * finding too.
+ */
+export function keyOf(parts: (string | undefined)[]): string {
+  return createHash('sha1')
+    .update(parts.map((part) => part ?? '').join('\u0000'))
+    .digest('hex')
+    .slice(0, 12);
+}
+
+export function axeKey(rule: string, where: Where, result: string): string {
+  return keyOf(['axe', result, rule, where.kind, where.name]);
+}
+
+const impactRank: Record<Impact, number> = {
+  critical: 4,
+  serious: 3,
+  moderate: 2,
+  minor: 1,
+};
+
+/** Rules a fixer could change safely with no human input. */
+const autoRules = new Set([
+  'aria-allowed-attr',
+  'aria-hidden-focus',
+  'aria-prohibited-attr',
+  'aria-roles',
+  'aria-valid-attr',
+  'aria-valid-attr-value',
+  'html-has-lang',
+  'meta-viewport',
+  'presentation-role-conflict',
+  'scrollable-region-focusable',
+  'tabindex',
+  'tabindex-no-positive',
+]);
+
+/** Rules whose fix is words someone has to supply: a name, a label, alt. */
+const inputRules = new Set([
+  'alt-text',
+  'anchor-has-content',
+  'area-alt',
+  'aria-command-name',
+  'aria-input-field-name',
+  'aria-toggle-field-name',
+  'button-name',
+  'control-has-associated-label',
+  'document-title',
+  'empty-heading',
+  'frame-title',
+  'heading-has-content',
+  'iframe-has-title',
+  'image-alt',
+  'input-button-name',
+  'input-image-alt',
+  'label',
+  'label-has-associated-control',
+  'landmark-unique',
+  'link-name',
+  'object-alt',
+  'role-img-alt',
+  'select-name',
+  'svg-img-alt',
+]);
+
+export function defaultFix(rule: string): FixKind {
+  if (autoRules.has(rule)) {
+    return 'auto';
+  }
+  if (inputRules.has(rule)) {
+    return 'needs-input';
+  }
+  return 'judgment';
+}
+
+export function isBlocking(finding: Finding): boolean {
+  return (
+    finding.status === 'new' &&
+    finding.source !== 'agent' &&
+    (finding.impact === 'critical' || finding.impact === 'serious')
+  );
+}
+
+type Draft = Omit<Finding, 'id'>;
+
+/** Folds per-theme axe results into one draft per key. */
+function mergeAxe(raw: RawFinding[]): Draft[] {
+  const byKey = new Map<
+    string,
+    {
+      first: RawFinding;
+      themes: Set<Theme>;
+      selectors: Set<string>;
+      impact: Impact;
+    }
+  >();
+  for (const item of raw) {
+    const entry = byKey.get(item.key);
+    if (!entry) {
+      byKey.set(item.key, {
+        first: item,
+        themes: new Set([item.theme]),
+        selectors: new Set(item.selectors),
+        impact: item.impact,
+      });
+      continue;
+    }
+    entry.themes.add(item.theme);
+    item.selectors.forEach((selector) => entry.selectors.add(selector));
+    if (impactRank[item.impact] > impactRank[entry.impact]) {
+      entry.impact = item.impact;
+    }
+  }
+
+  return [...byKey.values()].map(({ first, themes, selectors, impact }) => {
+    const [selector, ...rest] = [...selectors];
+    return {
+      key: first.key,
+      source: 'axe',
+      rule: first.rule,
+      ruleUrl: first.ruleUrl,
+      wcag: criteriaFromTags(first.tags),
+      impact: first.result === 'incomplete' ? 'review' : impact,
+      where: first.where,
+      themes: (['light', 'dark'] as const).filter((theme) => themes.has(theme)),
+      selector,
+      more: rest.length,
+      summary: first.help,
+      status: 'new',
+      fix: defaultFix(first.rule),
+    };
+  });
+}
+
+function lintDrafts(files: LintFile[], cwd: string): Draft[] {
+  const byKey = new Map<string, Draft>();
+  for (const file of files) {
+    const path = relative(cwd, file.filePath);
+    for (const message of file.messages) {
+      if (!message.ruleId?.startsWith('jsx-a11y/')) {
+        continue;
+      }
+      const rule = message.ruleId.slice('jsx-a11y/'.length);
+      const where: Where = { kind: 'file', name: path };
+      const key = keyOf(['lint', rule, path]);
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.more += 1;
+        continue;
+      }
+      byKey.set(key, {
+        key,
+        source: 'lint',
+        rule,
+        ruleUrl: `https://github.com/jsx-eslint/eslint-plugin-jsx-a11y/blob/main/docs/rules/${rule}.md`,
+        wcag: criteriaForLintRule(rule),
+        impact: message.severity === 2 ? 'serious' : 'moderate',
+        where,
+        themes: [],
+        selector: `line ${message.line}`,
+        more: 0,
+        summary: message.message,
+        status: 'new',
+        fix: defaultFix(rule),
+      });
+    }
+  }
+  return [...byKey.values()];
+}
+
+function agentDrafts(agent: AgentOutput): Draft[] {
+  return (agent.findings ?? []).map((item) => ({
+    key: keyOf([
+      'agent',
+      item.rule,
+      item.where.kind,
+      item.where.name,
+      item.selector,
+    ]),
+    source: 'agent',
+    rule: item.rule,
+    wcag: (item.wcag ?? [])
+      .map(criterion)
+      .filter((value): value is Criterion => value !== null),
+    impact: 'review',
+    where: item.where,
+    themes: [],
+    selector: item.selector,
+    more: 0,
+    summary: item.summary,
+    fixHint: item.fixHint,
+    status: 'new',
+    fix: item.fix ?? 'judgment',
+  }));
+}
+
+const marker = /<!-- a11y-ids (\{.*?\}) -->/s;
+
+/** Reads the ID state hidden at the end of the previous report comment. */
+export function parseIdState(previous: string | undefined): IdState {
+  const match = previous ? marker.exec(previous) : null;
+  if (match) {
+    try {
+      const state = JSON.parse(match[1]) as Partial<IdState>;
+      return {
+        next: state.next ?? 1,
+        ids: state.ids ?? {},
+        open: state.open ?? [],
+      };
+    } catch {
+      // A hand-edited or truncated comment starts the numbering over.
+    }
+  }
+  return { next: 1, ids: {}, open: [] };
+}
+
+export function serializeIdState(state: IdState): string {
+  return `<!-- a11y-ids ${JSON.stringify(state)} -->`;
+}
+
+function group(draft: Draft): number {
+  if (draft.status === 'new') {
+    if (draft.impact === 'review') return 2;
+    return draft.source !== 'agent' &&
+      (draft.impact === 'critical' || draft.impact === 'serious')
+      ? 0
+      : 1;
+  }
+  return draft.status === 'existing' ? 3 : 4;
+}
+
+function sortDrafts(drafts: Draft[]): Draft[] {
+  return [...drafts].sort(
+    (a, b) =>
+      group(a) - group(b) ||
+      (b.impact === 'review' ? 0 : impactRank[b.impact]) -
+        (a.impact === 'review' ? 0 : impactRank[a.impact]) ||
+      a.where.name.localeCompare(b.where.name) ||
+      a.rule.localeCompare(b.rule),
+  );
+}
+
+export type BuildInput = {
+  head: ScanResult;
+  base?: ScanResult;
+  lint?: LintFile[];
+  agent?: AgentOutput;
+  previous?: string;
+  cwd?: string;
+};
+
+export type Report = {
+  meta: ScanResult['meta'];
+  findings: Finding[];
+  /** IDs fixed since the last report or fixed against the base branch. */
+  fixed: string[];
+  state: IdState;
+  blocking: number;
+};
+
+export function buildReport(input: BuildInput): Report {
+  const { head, base, lint, agent, previous, cwd = process.cwd() } = input;
+
+  // With an agent, it triages axe's "incomplete" results; without one,
+  // they are shown as-is for a human to look at.
+  const headRaw = head.findings.filter(
+    (item) => item.result === 'violation' || !agent,
+  );
+  // Incomplete results already on main count as existing too, so the same
+  // "needs a look" item isn't raised as new on every PR.
+  const baseKeys = new Set((base?.findings ?? []).map((item) => item.key));
+
+  const drafts: Draft[] = mergeAxe(headRaw).map((draft) =>
+    baseKeys.has(draft.key) ? { ...draft, status: 'existing' } : draft,
+  );
+
+  const headKeys = new Set(drafts.map((draft) => draft.key));
+  const baseOnly = mergeAxe(
+    (base?.findings ?? []).filter(
+      (item) => item.result === 'violation' && !headKeys.has(item.key),
+    ),
+  ).map((draft): Draft => ({ ...draft, status: 'fixed' }));
+
+  drafts.push(...baseOnly);
+  if (lint) drafts.push(...lintDrafts(lint, cwd));
+  if (agent) drafts.push(...agentDrafts(agent));
+
+  for (const draft of drafts) {
+    const note = agent?.notes?.[draft.key];
+    if (note?.summary) draft.summary = note.summary;
+    if (note?.fixHint) draft.fixHint = note.fixHint;
+    const fix = agent?.fix?.[draft.key];
+    if (fix) draft.fix = fix;
+  }
+
+  const prev = parseIdState(previous);
+  const state: IdState = { next: prev.next, ids: { ...prev.ids }, open: [] };
+  const findings: Finding[] = sortDrafts(drafts).map((draft) => {
+    let id = state.ids[draft.key];
+    if (!id) {
+      id = `A11Y-${state.next}`;
+      state.next += 1;
+      state.ids[draft.key] = id;
+    }
+    return { id, ...draft };
+  });
+
+  state.open = findings
+    .filter((finding) => finding.status !== 'fixed')
+    .map((finding) => finding.key);
+
+  const openNow = new Set(state.open);
+  const fixed = new Set<string>(
+    prev.open
+      .filter((key) => !openNow.has(key) && prev.ids[key])
+      .map((key) => prev.ids[key]),
+  );
+  findings
+    .filter((finding) => finding.status === 'fixed')
+    .forEach((finding) => fixed.add(finding.id));
+
+  return {
+    meta: head.meta,
+    findings,
+    fixed: [...fixed].sort((a, b) => Number(a.slice(5)) - Number(b.slice(5))),
+    state,
+    blocking: findings.filter(isBlocking).length,
+  };
+}

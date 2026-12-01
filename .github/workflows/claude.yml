@@ -54,8 +54,27 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE }}
           claude_args: |
             --max-turns 60
-            --append-system-prompt "Before you finish, always end the round as AGENTS.md Build step 3 says, even if something is unfinished: update the PR description (tick met criteria, add a Verification section, list anything not done under Not done), then run gh pr ready and gh pr edit --add-label needs-review. Unfinished items go in the description; they never stop these steps."
+            --append-system-prompt "Before you finish, always end the round as AGENTS.md Build step 3 says, even if something is unfinished: update the PR description (tick met criteria, add a Verification section, list anything not done under Not done), then run gh pr ready and, only if the PR changes no files under src/ or .storybook/ (check with gh pr view --json files), gh pr edit --add-label needs-review. On UI PRs the A11y workflow adds needs-review after its report. Unfinished items go in the description; they never stop these steps."
             --allowedTools "Bash(npm ci),Bash(npm run:*),Bash(npm test),Bash(gh pr view:*),Bash(gh pr edit:*),Bash(gh pr ready:*)"
+
+      # On UI PRs the A11y workflow adds `needs-review` once its report is
+      # clean. If that finished while the PR was still a draft, this adds the
+      # label now that Claude has marked it ready, so the PR isn't stranded.
+      - name: Hand off a clean UI PR
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          pr=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json isDraft,headRefOid,files)
+          [ "$(jq .isDraft <<<"$pr")" = "false" ] || exit 0
+          jq -e '[.files[].path | select(startswith("src/") or startswith(".storybook/"))] | length > 0' <<<"$pr" > /dev/null || exit 0
+          sha=$(jq -r .headRefOid <<<"$pr")
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=A11y%20report" \
+            --jq '.check_runs[0] | "\(.status) \(.conclusion)"')
+          if [ "$result" = "completed success" ]; then
+            gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label needs-review
+          fi
 
       # Wakes Alice's review routine once, only when this round ended with
       # `needs-review`. Labels set with github.token can't trigger other

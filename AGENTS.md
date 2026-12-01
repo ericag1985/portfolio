@@ -66,12 +66,49 @@ the PR description. Scope changes need Erica's OK.
    - List anything not done, with the reason, under "Not done" in the
      description. That's for Grok and Erica to decide, not a reason to stop.
    - Mark the PR ready for review (`gh pr ready`) and add `needs-review`
-     (`gh pr edit --add-label needs-review`).
+     (`gh pr edit --add-label needs-review`). On a UI PR (one that changes
+     `src/` or `.storybook/`), skip `needs-review`: the A11y workflow adds it
+     (see Accessibility report).
 
    CI then runs on the push, and Grok won't stamp until it's green.
 
 Claude can't attach screenshots from the runner, so specs shouldn't require
 them. Erica checks visuals in Storybook herself.
+
+### Accessibility report
+
+On UI PRs, the A11y workflow (`.github/workflows/a11y.yml`) runs axe and
+`jsx-a11y`, then a review agent, then posts one report comment. Later pushes
+edit that comment. Each finding has an ID like `A11Y-3` that stays the same
+across runs.
+
+- **New serious or critical findings block.** The workflow adds
+  `a11y-blocked`, the check fails, and the PR doesn't go to Grok.
+- **Once the report is clean** (and the PR isn't a draft), the workflow
+  removes `a11y-blocked`, adds `needs-review`, and pings Grok. If the report
+  came back clean while the PR was still a draft, `claude.yml` adds
+  `needs-review` when Claude marks it ready. `needs-review` never goes on a
+  UI PR before a clean report. Grok reads the report as part of its review
+  and doesn't re-flag what it already says.
+
+To fix findings, anyone with write access comments with the IDs, one line
+per ID when giving text:
+
+```
+@claude fix:
+A11Y-1 label: "Close menu"
+A11Y-4 alt: "Erica speaking at a design systems meetup"
+```
+
+When Claude gets a fix request:
+
+- Read the report comment (`gh pr view --comments`) and fix only the IDs
+  named.
+- Use the commenter's text exactly. If it breaks a rule, say so in the
+  reply, and still use it.
+- Make one commit for the request, and reply once with one line per ID.
+- Don't add `needs-review`. The A11y workflow re-runs on the push and hands
+  off when the report is clean.
 
 ### Review
 
