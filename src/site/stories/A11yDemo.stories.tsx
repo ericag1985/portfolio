@@ -35,7 +35,7 @@ export const Blockers: Story = {
         Last updated three days ago
       </p>
       <input type="text" placeholder="Email" />
-      <div aria-hidden="true">
+      <div>
         <button type="button">Hidden but focusable</button>
       </div>
     </div>
@@ -61,9 +61,13 @@ export const Judgment: Story = {
       <p>
         Read about the design system rebuild <a href="#case-study">here</a>.
       </p>
-      <div onClick={() => undefined} style={{ cursor: 'pointer' }}>
+      <button
+        type="button"
+        onClick={() => undefined}
+        style={{ cursor: 'pointer' }}
+      >
         Open menu
-      </div>
+      </button>
     </div>
   ),
 };
