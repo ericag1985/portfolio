@@ -16,17 +16,19 @@ Roles:
 
 - **Erica** decides what gets built, approves every spec, settles every
   **Erica decides** item, and merges anything that isn't low-risk (see
-  Merge). Nothing merges without her explicit yes.
+  Merge). Nothing merges without her explicit yes, which she gives Grok in
+  her chat with it.
 - **Claude** (Claude Code, in a session with Erica or run by
   `.github/workflows/claude.yml` when a comment mentions `@claude`) writes
   specs, builds from them, fixes from review fix lists, and pushes to the
   PR's branch. It doesn't review, stamp, or merge.
-- **Grok** (Grok Bot) reviews PRs and stamps them. It merges a low-risk PR only
-  after Erica says yes. It never writes specs, writes or edits code, runs builds, or pushes anything.
+- **Grok** (Grok Bot) reviews PRs and stamps them. It merges a low-risk PR
+  only after Erica says yes in her chat with it. It never writes specs,
+  writes or edits code, runs builds, or pushes anything.
 
 All state lives in GitHub (specs, PRs, comments, labels). Don't rely on chat
-history. Each piece of work is one draft PR, and every handoff is a comment or
-a label on it:
+history, except Erica's merge yes, which she gives Grok in chat. Each piece
+of work is one draft PR, and every handoff is a comment or a label on it:
 
 | Label           | Meaning                                  |
 | --------------- | ---------------------------------------- |
@@ -76,8 +78,8 @@ them. Erica checks visuals in Storybook herself.
 1. Grok picks up PRs labeled `needs-review` and removes the label. Its
    routine wakes on PR opened, pushed, or commented, not on label added, so
    after adding `needs-review`, a push or a comment is what triggers the
-   review. It reads
-   the diff, the spec, and the CI result, not the whole repo.
+   review. It reads the diff, the spec, and the CI result, not the whole
+   repo.
 2. Grok posts one batched review per round: inline comments, plus a summary
    that tags each item **Fix before merge**, **Erica decides**, or **Nit**.
 3. If anything is **Erica decides**, Grok adds `needs-erica` and waits for her
@@ -104,8 +106,8 @@ Squash merge, then delete the branch.
 
 - **Grok may merge** a stamped PR only when it is low-risk (it changes only
   docs, tests, stories, or `tasks/`, and touches no component code, tokens,
-  CI, or dependencies) **and** Erica has said an explicit yes to merging it.
-  Without that yes, Grok leaves it for her.
+  CI, or dependencies) **and** Erica has said an explicit yes to merging it
+  in her chat with Grok. Without that yes, Grok leaves it for her.
 - **Erica merges** everything else, after the stamp.
 - When in doubt, it's Erica's.
 
