@@ -17,17 +17,19 @@ Commit `a1b2c3d` · 14 stories × light/dark · 3 site pages · [full run](https
 Screen readers say only "button". Add an `aria-label`.
 [WCAG 4.1.2 Name, Role, Value (A)](https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html) · [axe: button-name](https://dequeuniversity.com/rules/axe/4.14/button-name)
 
----
-
 **A11Y-2** Elements must meet minimum color contrast ratio thresholds · serious
 `Card / Muted` · dark · `.ds-card__meta`
 [WCAG 1.4.3 Contrast (Minimum) (AA)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [axe: color-contrast](https://dequeuniversity.com/rules/axe/4.14/color-contrast)
+
+---
 
 ### 🟡 Should fix (1)
 
 **A11Y-3** Landmarks should have a unique role or role/label/title combination · moderate
 `Portfolio` page · light · `nav`
 Best practice, no WCAG criterion · [axe: landmark-unique](https://dequeuniversity.com/rules/axe/4.14/landmark-unique)
+
+---
 
 ### 🔵 Needs a human look (1)
 

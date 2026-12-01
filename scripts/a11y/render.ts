@@ -94,7 +94,7 @@ function section(dot: string, title: string, findings: Finding[]): string[] {
   return [
     `### ${dot} ${title} (${findings.length})`,
     '',
-    findings.map(item).join('\n\n---\n\n'),
+    findings.map(item).join('\n\n'),
     '',
   ];
 }
@@ -186,9 +186,14 @@ export function renderComment(report: Report): string {
   }
 
   out.push(
-    ...section('🔴', 'Fix before merge', blocking),
-    ...section('🟡', 'Should fix', shouldFix),
-    ...section('🔵', 'Needs a human look', review),
+    // Dividers go between sections, not between issues.
+    ...[
+      section('🔴', 'Fix before merge', blocking),
+      section('🟡', 'Should fix', shouldFix),
+      section('🔵', 'Needs a human look', review),
+    ]
+      .filter((lines) => lines.length)
+      .flatMap((lines, index) => (index ? ['---', '', ...lines] : lines)),
     ...details(`Already on main (${existing.length})`, existing.map(shortRef)),
     ...details(
       'Not checked automatically',
