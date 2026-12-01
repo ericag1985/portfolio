@@ -176,6 +176,46 @@ describe('buildReport', () => {
     expect(back.blocking).toBe(2);
   });
 
+  it('drops a logged item from the fix log when it comes back dismissed', () => {
+    const key = dismissMaybe.key;
+    const confirmedAgent = {
+      incomplete: {
+        ...agentOutput.incomplete,
+        [key]: {
+          verdict: 'confirm' as const,
+          reason: 'Real issue',
+          summary: 'Needs a look',
+        },
+      },
+    };
+    const open = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: confirmedAgent,
+      previous: renderComment(blocked),
+    });
+    const fixed = buildReport({
+      head: {
+        ...fixedScan,
+        findings: fixedScan.findings.filter((f) => f.key !== key),
+      },
+      base: baseScan,
+      agent: { incomplete: agentOutput.incomplete },
+      previous: renderComment(open),
+    });
+    expect(fixed.state.fixed).toHaveProperty(key);
+    const dismissed = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: agentOutput,
+      previous: renderComment(fixed),
+    });
+    expect(dismissed.state.fixed).not.toHaveProperty(key);
+    expect(
+      dismissed.findings.find((f) => f.key === key)?.dismissed,
+    ).toBeDefined();
+  });
+
   it('gives a new finding the next number', () => {
     const previous = renderComment(blocked);
     const withNew = buildReport({

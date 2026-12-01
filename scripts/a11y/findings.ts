@@ -364,13 +364,16 @@ export function buildReport(input: BuildInput): Report {
     }
   }
 
-  // An item that comes back leaves the log and is open again, same ID.
-  state.fixed = Object.fromEntries(
-    Object.entries(state.fixed).filter(([key]) => !(key in state.open)),
-  );
-
   const dismissedNow = new Set(
     findings.filter((f) => f.dismissed !== undefined).map((f) => f.key),
+  );
+
+  // An item that comes back leaves the log: open again with the same ID, or
+  // listed as dismissed. Either way it isn't "fixed".
+  state.fixed = Object.fromEntries(
+    Object.entries(state.fixed).filter(
+      ([key]) => !(key in state.open) && !dismissedNow.has(key),
+    ),
   );
   const sha = head.meta.sha;
   for (const [key, summary] of Object.entries(prev.open)) {
