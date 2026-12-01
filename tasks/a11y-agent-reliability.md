@@ -57,6 +57,8 @@ judgment call. Other confirmed items stay under 🔵.
 
 - `tasks/a11y-agent-reliability.md`
 - `.github/workflows/a11y.yml`
+- `.github/workflows/claude.yml`: its clean-UI-PR hand-off skips the
+  skipped `A11y report` check that a `ready_for_review` event now leaves
 - `scripts/a11y/types.ts`, `findings.ts`, `render.ts`, `report.test.ts`,
   `fixtures.ts`, `__golden__/*.md`
 - `AGENTS.md`: the contrast exception and the agent-didn't-run note

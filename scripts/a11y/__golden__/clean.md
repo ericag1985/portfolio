@@ -16,10 +16,10 @@ Commit `e4f5a6b` · 14 stories × light/dark · 3 site pages · [full run](https
 `Badge / Default` · light · `.ds-badge`
 [WCAG 1.4.3 Contrast (Minimum) (AA)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [axe: color-contrast](https://dequeuniversity.com/rules/axe/4.14/color-contrast)
 
-**A11Y-5** Card note text is too light, about 2.8:1
-`Card / Hover` · light · `.ds-card__note`
-Use --ds-color-text-secondary (4.6:1).
-[WCAG 1.4.3 Contrast (Minimum) (AA)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [axe: color-contrast](https://dequeuniversity.com/rules/axe/4.14/color-contrast)
+**A11Y-5** Card note link only differs from text by color
+`Card / Hover` · light · `.ds-card__note a`
+Underline the link.
+[WCAG 1.4.1 Use of Color (A)](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html) · [axe: link-in-text-block](https://dequeuniversity.com/rules/axe/4.14/link-in-text-block)
 
 <details><summary>🟢 Fixed in this PR (4)</summary>
 
@@ -53,4 +53,4 @@ Use --ds-color-text-secondary (4.6:1).
 
 Fix with `@claude fix A11Y-4 A11Y-5`, or fix by hand and push. This comment updates.
 
-<!-- a11y-ids {"next":9,"ids":{"86ffbae3b2fb":"A11Y-1","3f7bacfb832f":"A11Y-2","286a331a119d":"A11Y-3","47cb352b7f03":"A11Y-4","7f2fa0421f79":"A11Y-5","c9910a0f86f1":"A11Y-6","66d159ba2038":"A11Y-7","d8b01b27a870":"A11Y-8"},"open":{"47cb352b7f03":"Elements must meet minimum color contrast ratio thresholds","7f2fa0421f79":"Card note text is too light, about 2.8:1","66d159ba2038":"Heading levels should only increase by one"},"fixed":{"86ffbae3b2fb":{"id":"A11Y-1","summary":"Icon-only button has no name","sha":"e4f5a6b7c8d"},"3f7bacfb832f":{"id":"A11Y-2","summary":"Elements must meet minimum color contrast ratio thresholds","sha":"e4f5a6b7c8d"},"286a331a119d":{"id":"A11Y-3","summary":"Landmarks should have a unique role or role/label/title combination","sha":"e4f5a6b7c8d"},"c9910a0f86f1":{"id":"A11Y-6","summary":"Alt text \"image\" doesn't describe the photo","sha":"e4f5a6b7c8d"}}} -->
+<!-- a11y-ids {"next":9,"ids":{"86ffbae3b2fb":"A11Y-1","3f7bacfb832f":"A11Y-2","286a331a119d":"A11Y-3","47cb352b7f03":"A11Y-4","cd7d37ebdff6":"A11Y-5","c9910a0f86f1":"A11Y-6","66d159ba2038":"A11Y-7","d8b01b27a870":"A11Y-8"},"open":{"47cb352b7f03":"Elements must meet minimum color contrast ratio thresholds","cd7d37ebdff6":"Card note link only differs from text by color","66d159ba2038":"Heading levels should only increase by one"},"fixed":{"86ffbae3b2fb":{"id":"A11Y-1","summary":"Icon-only button has no name","sha":"e4f5a6b7c8d"},"3f7bacfb832f":{"id":"A11Y-2","summary":"Elements must meet minimum color contrast ratio thresholds","sha":"e4f5a6b7c8d"},"286a331a119d":{"id":"A11Y-3","summary":"Landmarks should have a unique role or role/label/title combination","sha":"e4f5a6b7c8d"},"c9910a0f86f1":{"id":"A11Y-6","summary":"Alt text \"image\" doesn't describe the photo","sha":"e4f5a6b7c8d"}},"lastAgent":{"incomplete":{"cd7d37ebdff6":{"verdict":"confirm","reason":"The link is the same color as the text, with no underline.","summary":"Card note link only differs from text by color","fixHint":"Underline the link."},"d8b01b27a870":{"verdict":"dismiss","reason":"Text sits on a solid dark band, about 12:1; axe saw the image behind it."}}}} -->

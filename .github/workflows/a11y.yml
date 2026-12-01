@@ -15,16 +15,18 @@ permissions:
   issues: write
   id-token: write
 
-concurrency:
-  group: a11y-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 env:
   STORYBOOK_DISABLE_TELEMETRY: 1
 
 jobs:
   report:
     name: A11y report
+    # Marking a PR ready doesn't rescan: the commit was already scanned on
+    # push. The hand-off-on-ready job below handles that event.
+    if: github.event.action != 'ready_for_review'
+    concurrency:
+      group: a11y-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -93,6 +95,9 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE }}
+          # Fix rounds are pushed by bots; without this the action refuses to
+          # run and the report loses the agent for that commit.
+          allowed_bots: 'claude[bot],github-actions[bot]'
           prompt: Read scripts/a11y/agent-prompt.md and follow it.
           claude_args: |
             --max-turns 40
@@ -124,9 +129,9 @@ jobs:
           fi
 
       # Blockers hold the PR back from review. A clean report hands it to
-      # Grok, but only once the PR is out of draft. If Claude marks it ready
-      # after this runs, claude.yml adds needs-review instead (whichever
-      # finishes last hands off).
+      # Grok, but only once the PR is out of draft. If the PR is marked ready
+      # after this runs, the hand-off-on-ready job (or claude.yml, on runner
+      # rounds) adds needs-review instead: whichever finishes last hands off.
       - name: Hand off
         if: env.SAME_REPO == 'true'
         env:
@@ -168,3 +173,34 @@ jobs:
           name: a11y-report
           path: a11y-report/
           retention-days: 14
+
+  # A PR marked ready after its scan finished gets handed off here, from the
+  # A11y check on its head commit. Clean: needs-review and a ping. Failed:
+  # nothing. Still running: nothing, since that run's own hand-off will see
+  # the PR as ready.
+  hand-off-on-ready:
+    name: Hand off on ready
+    if: >-
+      github.event.action == 'ready_for_review' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+      WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
+      WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
+    steps:
+      - name: Hand off if the scan is clean
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=A11y%20report" \
+            --jq '[.check_runs[] | select(.conclusion != "skipped")] | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+          echo "A11y report on $HEAD_SHA: $result"
+          [ "$result" = "completed success" ] || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=needs-review' > /dev/null
+          [ -n "$WEBHOOK_URL" ] || exit 0
+          curl -fsS -X POST "$WEBHOOK_URL" \
+            -H "Authorization: $WEBHOOK_AUTH" \
+            -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"

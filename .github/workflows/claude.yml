@@ -71,7 +71,7 @@ jobs:
           jq -e '[.files[].path | select(startswith("src/") or startswith(".storybook/"))] | length > 0' <<<"$pr" > /dev/null || exit 0
           sha=$(jq -r .headRefOid <<<"$pr")
           result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=A11y%20report" \
-            --jq '.check_runs[0] | "\(.status) \(.conclusion)"')
+            --jq '[.check_runs[] | select(.conclusion != "skipped")] | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
           if [ "$result" = "completed success" ]; then
             gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label needs-review
           fi

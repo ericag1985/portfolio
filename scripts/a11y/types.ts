@@ -135,4 +135,9 @@ export type IdState = {
   open: Record<string, string>;
   /** Everything fixed during this PR, by key. */
   fixed: Record<string, FixLogEntry>;
+  /**
+   * The last agent output seen. Reused when a run has no agent output, so
+   * the agent's findings and verdicts aren't lost or logged as fixed.
+   */
+  lastAgent?: AgentOutput;
 };

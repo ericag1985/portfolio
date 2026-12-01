@@ -83,13 +83,20 @@ edit that comment. Each finding has an ID like `A11Y-3` that stays the same
 across runs.
 
 - **New serious or critical findings block.** The workflow adds
-  `a11y-blocked`, the check fails, and the PR doesn't go to Grok.
+  `a11y-blocked`, the check fails, and the PR doesn't go to Grok. Agent
+  findings never block, with one exception: a contrast failure the agent
+  confirms keeps axe's impact, because contrast is measured.
 - **Once the report is clean** (and the PR isn't a draft), the workflow
   removes `a11y-blocked`, adds `needs-review`, and pings Grok. If the report
-  came back clean while the PR was still a draft, `claude.yml` adds
-  `needs-review` when Claude marks it ready. `needs-review` never goes on a
-  UI PR before a clean report. Grok reads the report as part of its review
-  and doesn't re-flag what it already says.
+  came back clean while the PR was still a draft, `needs-review` is added
+  when the PR is marked ready: by `claude.yml` on runner rounds, and by the
+  A11y workflow's hand-off-on-ready job otherwise. Marking a PR ready doesn't
+  rescan it. `needs-review` never goes on a UI PR before a clean report. Grok
+  reads the report as part of its review and doesn't re-flag what it already
+  says.
+- **If the agent didn't run on a commit,** the report keeps its earlier
+  findings open, unchanged, and says so. Nothing is marked fixed until the
+  agent runs again.
 
 To fix findings, anyone with write access comments with the IDs, one line
 per ID when giving text:

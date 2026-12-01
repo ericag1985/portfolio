@@ -63,11 +63,20 @@ const contrastTags = ['cat.color', 'wcag2aa', 'wcag143'];
 
 /** The agent confirms this one. */
 export const confirmMaybe = maybe(
-  'color-contrast',
+  'link-in-text-block',
   { kind: 'story', name: 'Card / Hover' },
+  'Links must be distinguishable without relying on color',
+  ['cat.color', 'wcag2a', 'wcag141'],
+  '.ds-card__note a',
+);
+
+/** A contrast item the agent confirms in its own test: it should block. */
+export const contrastMaybe = maybe(
+  'color-contrast',
+  { kind: 'story', name: 'Notice / Muted' },
   contrastHelp,
   contrastTags,
-  '.ds-card__note',
+  '.notice__meta',
 );
 /** The agent dismisses this one. */
 export const dismissMaybe = maybe(
@@ -186,9 +195,9 @@ export const agentOutput: AgentOutput = {
   incomplete: {
     [confirmMaybe.key]: {
       verdict: 'confirm',
-      reason: 'Grey #9a9a9a on white measures about 2.8:1.',
-      summary: 'Card note text is too light, about 2.8:1',
-      fixHint: 'Use --ds-color-text-secondary (4.6:1).',
+      reason: 'The link is the same color as the text, with no underline.',
+      summary: 'Card note link only differs from text by color',
+      fixHint: 'Underline the link.',
     },
     [dismissMaybe.key]: {
       verdict: 'dismiss',
