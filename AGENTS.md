@@ -57,20 +57,22 @@ the PR description. Scope changes need Erica's OK.
 1. Claude builds on the PR's branch. It reads `AGENTS.md`, the spec, the
    files it names, and the component-authoring skill, not the rest of the
    repo.
-2. Before pushing, Claude runs the checks listed in the spec's Acceptance
-   criteria and fixes what fails.
+2. Before pushing, Claude runs `npm run format`, `npm run lint`, and the
+   checks listed in the spec's Acceptance criteria, and fixes what fails.
 3. Claude ends every build or fix round the same way, even when something
    is unfinished:
    - Update the PR description: tick each criterion that's met, and add a
      Verification section listing the checks run and their results.
    - List anything not done, with the reason, under "Not done" in the
      description. That's for Grok and Erica to decide, not a reason to stop.
-   - Mark the PR ready for review (`gh pr ready`) and add `needs-review`
-     (`gh pr edit --add-label needs-review`). On a UI PR (one that changes
-     `src/` or `.storybook/`), skip `needs-review`: the A11y workflow adds it
-     (see Accessibility report).
+   - Add `ready-when-green` (`gh pr edit --add-label ready-when-green`).
+     Claude never marks a PR ready itself and never adds `needs-review`.
 
-   CI then runs on the push, and Grok won't stamp until it's green.
+   CI then runs on the push. When every check on the PR's head commit has
+   passed (on a UI PR, that includes a clean A11y report),
+   `ready-when-green.yml` marks the PR ready, removes `ready-when-green`, adds
+   `needs-review`, and pings Grok. If anything fails, the PR stays as it is
+   until the next round.
 
 Claude can't attach screenshots from the runner, so specs shouldn't require
 them. Erica checks visuals in Storybook herself.
@@ -89,8 +91,9 @@ across runs.
 - **Once the report is clean** (and the PR isn't a draft), the workflow
   removes `a11y-blocked`, adds `needs-review`, and pings Grok. If the report
   came back clean while the PR was still a draft, `needs-review` is added
-  when the PR is marked ready: by `claude.yml` on runner rounds, and by the
-  A11y workflow's `Hand off` job otherwise. Marking a PR ready doesn't rescan
+  when the PR is marked ready: by `ready-when-green.yml` after Claude's
+  rounds, and by the A11y workflow's `Hand off` job when a person marks it
+  ready. Marking a PR ready doesn't rescan
   it. All of the workflow's label changes happen in `Hand off`, which runs
   after the report. `needs-review` never goes on a UI PR before a clean report. Grok
   reads the report as part of its review and doesn't re-flag what it already
@@ -115,14 +118,15 @@ When Claude gets a fix request:
 - Use the commenter's text exactly. If it breaks a rule, say so in the
   reply, and still use it.
 - Make one commit for the request, and reply once with one line per ID.
-- Don't add `needs-review`. The A11y workflow re-runs on the push and hands
-  off when the report is clean.
+- End the round like any other, with `ready-when-green`. The PR is marked
+  ready only once the report is all clear and every other check has passed.
+  Until then it stays as it is, draft or not.
 
 ### Review
 
 1. Grok picks up PRs labeled `needs-review` and removes the label. Its
    routine is pinged whenever `needs-review` is added, from either path: on
-   the runner, `claude.yml` and the A11y workflow ping it themselves, and
+   the runner, `ready-when-green.yml` and the A11y workflow ping it themselves, and
    anywhere else (such as a local session) `review-ping.yml` pings it on the
    label. It also wakes on PR opened, pushed, or commented. It reads the
    diff, the spec, and the CI result, not the whole repo.
