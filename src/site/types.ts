@@ -19,9 +19,12 @@ export type Certification = {
   year: string;
 };
 
-export type SectionId = 'about' | 'experience' | 'component-lab';
+export type SectionId = 'about' | 'experience' | 'work-demos';
 
 export type LabLink = { label: string; path: string };
+
+/** A card linking to one example PR of the accessibility checker. */
+export type DemoLink = { title: string; description: string; href: string };
 
 export type LabCard = {
   title: string;

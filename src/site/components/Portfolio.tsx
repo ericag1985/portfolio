@@ -5,14 +5,10 @@ import { useCurrentSection } from '../hooks/useCurrentSection';
 import { useWideViewport } from '../hooks/useWideViewport';
 import type { ThemeName } from '../theme';
 import type { SectionId } from '../types';
-import { About, ComponentLab, Experience } from './Sections';
+import { About, Experience, WorkDemos } from './Sections';
 import { Sidebar } from './Sidebar';
 
-const sectionIds: readonly SectionId[] = [
-  'about',
-  'experience',
-  'component-lab',
-];
+const sectionIds: readonly SectionId[] = ['about', 'experience', 'work-demos'];
 
 type PortfolioProps = {
   theme: ThemeName;
@@ -54,7 +50,7 @@ export function Portfolio({ theme, onToggleTheme }: PortfolioProps) {
         <hr className="section-rule" />
         <Experience />
         <hr className="section-rule" />
-        <ComponentLab />
+        <WorkDemos />
       </main>
     </div>
   );
