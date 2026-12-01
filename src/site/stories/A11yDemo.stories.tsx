@@ -31,11 +31,11 @@ export const Blockers: Story = {
           <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" />
         </svg>
       </button>
-      <p style={{ color: '#b8b8b8', background: '#ffffff' }}>
+      <p style={{ color: '#595959', background: '#ffffff' }}>
         Last updated three days ago
       </p>
       <input type="text" placeholder="Email" />
-      <div aria-hidden="true">
+      <div>
         <button type="button">Hidden but focusable</button>
       </div>
     </div>
@@ -61,9 +61,9 @@ export const Judgment: Story = {
       <p>
         Read about the design system rebuild <a href="#case-study">here</a>.
       </p>
-      <div onClick={() => undefined} style={{ cursor: 'pointer' }}>
+      <button type="button" onClick={() => undefined}>
         Open menu
-      </div>
+      </button>
     </div>
   ),
 };
