@@ -113,10 +113,11 @@ When Claude gets a fix request:
 ### Review
 
 1. Grok picks up PRs labeled `needs-review` and removes the label. Its
-   routine wakes on PR opened, pushed, or commented, not on label added, so
-   after adding `needs-review`, a push or a comment is what triggers the
-   review. It reads the diff, the spec, and the CI result, not the whole
-   repo.
+   routine is pinged whenever `needs-review` is added, from either path: on
+   the runner, `claude.yml` and the A11y workflow ping it themselves, and
+   anywhere else (such as a local session) `review-ping.yml` pings it on the
+   label. It also wakes on PR opened, pushed, or commented. It reads the
+   diff, the spec, and the CI result, not the whole repo.
 2. Grok posts one batched review per round: inline comments, plus a summary
    that tags each item **Fix before merge**, **Erica decides**, or **Nit**.
 3. If anything is **Erica decides**, Grok adds `needs-erica` and waits for her
