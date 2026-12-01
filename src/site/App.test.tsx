@@ -62,7 +62,13 @@ test('has header, nav, and main landmarks and exactly one h1', () => {
   const main = within(screen.getByRole('main'));
   expect(
     main.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
-  ).toEqual(['About', 'Experience', 'Component lab']);
+  ).toEqual(['About', 'Experience', 'Work demos']);
+  // Scoped to Work demos: Experience has its own h3s (employers).
+  expect(
+    within(main.getByRole('region', { name: 'Work demos' }))
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent),
+  ).toEqual(['Component lab', 'Accessibility checker']);
 });
 
 test('the photo has the exact alt text, size, and a webp source', () => {
@@ -172,6 +178,31 @@ test('Component lab cards link to the published Storybook pages', () => {
   }
 });
 
+test('the accessibility checker links to both example pull requests', () => {
+  render(<App />);
+
+  const expected = {
+    'Pull request with planted issues (opens in a new tab)':
+      'https://github.com/ericag1985/portfolio/pull/32',
+    'Pull request that passes (opens in a new tab)':
+      'https://github.com/ericag1985/portfolio/pull/33',
+  };
+
+  for (const [name, href] of Object.entries(expected)) {
+    const link = screen.getByRole('link', { name });
+    expect(link).toHaveAttribute('href', href);
+    expect(link).toHaveAttribute('target', '_blank');
+  }
+});
+
+test('the component lab keeps its anchor inside Work demos', () => {
+  const { container } = render(<App />);
+
+  const lab = container.querySelector('#component-lab');
+  expect(lab?.closest('#work-demos')).not.toBeNull();
+  expect(lab?.querySelector('h3')).toHaveTextContent('Component lab');
+});
+
 test('LinkedIn opens in a new tab and says so', () => {
   render(<App />);
 
@@ -247,7 +278,7 @@ test('tab order is skip link, sidebar, then main', async () => {
     'Skip to main content',
     'About',
     'Experience',
-    'Component lab',
+    'Work demos',
     'LinkedIn (opens in a new tab)',
     'GitHub (opens in a new tab)',
     'Switch to dark theme',
@@ -259,6 +290,8 @@ test('tab order is skip link, sidebar, then main', async () => {
     'Icon',
     'Tooltip',
     'Button',
+    'Pull request with planted issues (opens in a new tab)',
+    'Pull request that passes (opens in a new tab)',
   ];
 
   for (const name of order) {
