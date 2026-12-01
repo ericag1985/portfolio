@@ -184,6 +184,27 @@ function toFindings(
   return out;
 }
 
+/**
+ * Stories that set `parameters.a11y.test` to `'off'` (sticker sheets, per
+ * the component-authoring skill) opt out of Storybook's axe test, so they
+ * opt out of this scan too. Parameters aren't in `index.json`, so this reads
+ * them from the rendered story.
+ */
+async function a11yTestOff(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const preview = (
+      window as unknown as {
+        __STORYBOOK_PREVIEW__?: {
+          currentRender?: {
+            story?: { parameters?: { a11y?: { test?: string } } };
+          };
+        };
+      }
+    ).__STORYBOOK_PREVIEW__;
+    return preview?.currentRender?.story?.parameters?.a11y?.test === 'off';
+  });
+}
+
 function slug(value: string): string {
   return value
     .toLowerCase()
@@ -247,6 +268,7 @@ async function main() {
     executablePath: process.env.A11Y_CHROMIUM_PATH || undefined,
   });
   const findings: RawFinding[] = [];
+  const skipped = new Set<string>();
 
   try {
     for (const theme of themes) {
@@ -266,6 +288,11 @@ async function main() {
           timeout: 15_000,
         });
         await page.evaluate(() => document.fonts.ready);
+        if (isStory && (await a11yTestOff(page))) {
+          skipped.add(target.name);
+          process.stdout.write('-');
+          continue;
+        }
         findings.push(...toFindings(await runAxe(page, isStory), where, theme));
         await saveArtifacts(page, `${target.snapshot}-${theme}`, isStory);
         process.stdout.write('.');
@@ -282,7 +309,8 @@ async function main() {
     meta: {
       sha: args.sha,
       runUrl: args['run-url'],
-      stories: stories.length,
+      stories: stories.length - skipped.size,
+      skipped: [...skipped],
       pages: 1,
       themes,
     },

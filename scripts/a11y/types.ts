@@ -50,7 +50,10 @@ export type ScanResult = {
   meta: {
     sha: string;
     runUrl: string;
+    /** Stories scanned. */
     stories: number;
+    /** Stories skipped because they set `parameters.a11y.test: 'off'`. */
+    skipped?: string[];
     pages: number;
     themes: Theme[];
   };

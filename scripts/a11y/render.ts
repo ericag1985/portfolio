@@ -140,7 +140,11 @@ export function renderComment(report: Report): string {
 
   const metaParts = [
     `Commit ${code(meta.sha.slice(0, 7))}`,
-    `${plural(meta.stories, 'story', 'stories')} × ${meta.themes.join('/')}`,
+    `${plural(meta.stories, 'story', 'stories')} × ${meta.themes.join('/')}${
+      meta.skipped?.length
+        ? ` (${meta.skipped.length} with a11y test off skipped)`
+        : ''
+    }`,
     plural(meta.pages, 'site page', 'site pages'),
   ];
   if (meta.runUrl) metaParts.push(`[full run](${meta.runUrl})`);

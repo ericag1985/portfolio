@@ -24,6 +24,9 @@ Both are out of scope here.
 - The built site (`dist/`) and the built Storybook (`dist/storybook`),
   from the existing `npm run build` and `npm run build-storybook`.
 - Storybook's `dist/storybook/index.json`, which lists the stories to scan.
+  Stories that set `parameters.a11y.test: 'off'` (sticker sheets and
+  foundations, per the component-authoring skill) are skipped, as they are in
+  Storybook's own axe test. The report header says how many were skipped.
 - The PR's base branch, built and scanned the same way, so findings can be
   marked new or existing.
 - The previous report comment, if there is one. A hidden JSON block in it
