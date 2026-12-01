@@ -81,6 +81,8 @@ export type Finding = {
   fixHint?: string;
   status: Status;
   fix: FixKind;
+  /** Set when the agent dismissed an axe "incomplete" item: its reason. */
+  dismissed?: string;
 };
 
 /** What the review agent writes to `agent.json`. */
@@ -98,6 +100,17 @@ export type AgentOutput = {
   notes?: Record<string, { summary?: string; fixHint?: string }>;
   /** Overrides for the default `fix` value of tool findings, by key. */
   fix?: Record<string, FixKind>;
+  /** A verdict for each axe "incomplete" item, by key. */
+  incomplete?: Record<
+    string,
+    {
+      verdict: 'confirm' | 'dismiss';
+      reason: string;
+      summary?: string;
+      fixHint?: string;
+      wcag?: string[];
+    }
+  >;
 };
 
 /** ESLint's JSON formatter output, trimmed to what the report reads. */
@@ -112,10 +125,14 @@ export type LintFile = {
   }[];
 };
 
+export type FixLogEntry = { id: string; summary: string; sha: string };
+
 /** State carried from one report comment to the next. */
 export type IdState = {
   next: number;
   ids: Record<string, string>;
-  /** Keys that were open (new or existing) in the last report. */
-  open: string[];
+  /** Keys open (new or existing) in the last report, with their summaries. */
+  open: Record<string, string>;
+  /** Everything fixed during this PR, by key. */
+  fixed: Record<string, FixLogEntry>;
 };

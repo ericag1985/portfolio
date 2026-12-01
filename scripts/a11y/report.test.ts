@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildReport, parseIdState } from './findings.ts';
-import { agentOutput, baseScan, blockedScan, fixedScan } from './fixtures.ts';
+import {
+  agentOutput,
+  baseScan,
+  blockedScan,
+  confirmMaybe,
+  contrastHelp,
+  dismissMaybe,
+  fixedScan,
+  openMaybe,
+} from './fixtures.ts';
 import { renderComment } from './render.ts';
 import type { LintFile } from './types.ts';
 import { criteriaFromTags } from './wcag.ts';
@@ -55,37 +64,116 @@ describe('buildReport', () => {
     expect(agent?.impact).toBe('review');
   });
 
-  it('numbers blockers first, then should-fix, review, and existing', () => {
-    expect(blocked.findings.map((f) => [f.id, f.rule])).toEqual([
-      ['A11Y-1', 'button-name'],
-      ['A11Y-2', 'color-contrast'],
-      ['A11Y-3', 'landmark-unique'],
-      ['A11Y-4', 'alt-meaningful'],
-      ['A11Y-5', 'heading-order'],
+  it('numbers blockers, should-fix, review, existing, then dismissed', () => {
+    expect(blocked.findings.map((f) => [f.id, f.rule, f.where.name])).toEqual([
+      ['A11Y-1', 'button-name', 'Button / IconOnly'],
+      ['A11Y-2', 'color-contrast', 'Card / Muted'],
+      ['A11Y-3', 'landmark-unique', 'Portfolio'],
+      ['A11Y-4', 'color-contrast', 'Badge / Default'],
+      ['A11Y-5', 'color-contrast', 'Card / Hover'],
+      ['A11Y-6', 'alt-meaningful', 'Portfolio'],
+      ['A11Y-7', 'heading-order', 'Sidebar / Default'],
+      ['A11Y-8', 'color-contrast', 'Hero / Default'],
     ]);
   });
 
   it('gives every finding a fix kind', () => {
     expect(
-      Object.fromEntries(blocked.findings.map((f) => [f.rule, f.fix])),
+      Object.fromEntries(blocked.findings.map((f) => [f.id, f.fix])),
     ).toEqual({
-      'button-name': 'needs-input',
-      'color-contrast': 'judgment',
-      'landmark-unique': 'needs-input',
-      'alt-meaningful': 'needs-input',
-      'heading-order': 'judgment',
+      'A11Y-1': 'needs-input',
+      'A11Y-2': 'judgment',
+      'A11Y-3': 'needs-input',
+      'A11Y-4': 'judgment',
+      'A11Y-5': 'judgment',
+      'A11Y-6': 'needs-input',
+      'A11Y-7': 'judgment',
+      'A11Y-8': 'judgment',
     });
   });
 
-  it('keeps IDs across runs and reports what was fixed', () => {
-    const previous = renderComment(blocked);
-    const fixed = buildReport({ head: fixedScan, base: baseScan, previous });
+  it('keeps a confirmed incomplete item on its axe key, with the agent wording', () => {
+    const confirmed = blocked.findings.find((f) => f.key === confirmMaybe.key);
+    expect(confirmed).toMatchObject({
+      id: 'A11Y-5',
+      impact: 'review',
+      summary: 'Card note text is too light, about 2.8:1',
+      fixHint: 'Use --ds-color-text-secondary (4.6:1).',
+    });
+    expect(confirmed?.dismissed).toBeUndefined();
+  });
+
+  it('lists a dismissed item with its reason, neither open nor fixed', () => {
+    const dismissed = blocked.findings.find((f) => f.key === dismissMaybe.key);
+    expect(dismissed?.dismissed).toMatch(/solid dark band/);
+    expect(blocked.state.open).not.toHaveProperty(dismissMaybe.key);
+    expect(blocked.state.fixed).not.toHaveProperty(dismissMaybe.key);
+  });
+
+  it('keeps an incomplete item with no verdict under needs a look', () => {
+    const open = blocked.findings.find((f) => f.key === openMaybe.key);
+    expect(open).toMatchObject({ impact: 'review', status: 'new' });
+    expect(open?.summary).toBe(openMaybe.help);
+    expect(blocked.state.open).toHaveProperty(openMaybe.key);
+  });
+
+  /** The second run: blockers and the agent's alt finding are fixed. */
+  const afterFix = () =>
+    buildReport({
+      head: fixedScan,
+      base: baseScan,
+      agent: { incomplete: agentOutput.incomplete },
+      previous: renderComment(blocked),
+    });
+
+  it('logs fixed items with ID, summary, and commit, keeping IDs', () => {
+    const fixed = afterFix();
     expect(fixed.blocking).toBe(0);
-    expect(fixed.fixed).toEqual(['A11Y-1', 'A11Y-2', 'A11Y-4']);
+    expect(fixed.fixLog).toEqual([
+      {
+        id: 'A11Y-1',
+        summary: 'Icon-only button has no name',
+        sha: 'e4f5a6b7c8d',
+      },
+      { id: 'A11Y-2', summary: contrastHelp, sha: 'e4f5a6b7c8d' },
+      {
+        id: 'A11Y-6',
+        summary: 'Alt text "image" doesn\'t describe the photo',
+        sha: 'e4f5a6b7c8d',
+      },
+    ]);
     expect(fixed.findings.find((f) => f.rule === 'landmark-unique')?.id).toBe(
       'A11Y-3',
     );
-    expect(fixed.state.next).toBe(6);
+    expect(fixed.state.next).toBe(9);
+  });
+
+  it('keeps the fix log on later runs', () => {
+    const third = buildReport({
+      head: { ...fixedScan, meta: { ...fixedScan.meta, sha: '1112223334' } },
+      base: baseScan,
+      agent: { incomplete: agentOutput.incomplete },
+      previous: renderComment(afterFix()),
+    });
+    expect(third.fixLog.map((entry) => [entry.id, entry.sha])).toEqual([
+      ['A11Y-1', 'e4f5a6b7c8d'],
+      ['A11Y-2', 'e4f5a6b7c8d'],
+      ['A11Y-6', 'e4f5a6b7c8d'],
+    ]);
+  });
+
+  it('reopens an item that comes back, with the same ID', () => {
+    const back = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: agentOutput,
+      previous: renderComment(afterFix()),
+    });
+    expect(back.findings.find((f) => f.rule === 'button-name')?.id).toBe(
+      'A11Y-1',
+    );
+    expect(back.fixLog).toEqual([]);
+    expect(back.blocking).toBe(2);
   });
 
   it('gives a new finding the next number', () => {
@@ -101,7 +189,7 @@ describe('buildReport', () => {
     expect(withNew.findings.find((f) => f.rule === 'button-name')?.id).toBe(
       'A11Y-1',
     );
-    expect(withNew.state.next).toBe(6);
+    expect(withNew.state.next).toBe(9);
   });
 
   it('reads jsx-a11y lint results and ignores other rules', () => {
@@ -141,7 +229,19 @@ describe('buildReport', () => {
     expect(parseIdState('<!-- a11y-ids {broken -->')).toEqual({
       next: 1,
       ids: {},
-      open: [],
+      open: {},
+      fixed: {},
+    });
+  });
+
+  it('reads state written before the fix log existed', () => {
+    const old =
+      '<!-- a11y-ids {"next":3,"ids":{"k1":"A11Y-1"},"open":["k1"]} -->';
+    expect(parseIdState(old)).toEqual({
+      next: 3,
+      ids: { k1: 'A11Y-1' },
+      open: { k1: '' },
+      fixed: {},
     });
   });
 });
@@ -172,6 +272,7 @@ describe('renderComment', () => {
         ),
       },
       base: baseScan,
+      agent: { incomplete: agentOutput.incomplete },
       previous: renderComment(blocked),
     });
     await expect(renderComment(clean)).toMatchFileSnapshot(

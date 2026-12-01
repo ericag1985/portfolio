@@ -38,11 +38,6 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function list(ids: string[]): string {
-  if (ids.length <= 1) return ids.join('');
-  return `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}`;
-}
-
 function whereLine(finding: Finding): string {
   const parts: string[] = [];
   const { kind, name } = finding.where;
@@ -122,8 +117,11 @@ function details(summary: string, lines: string[]): string[] {
 }
 
 export function renderComment(report: Report): string {
-  const { meta, findings, fixed, state } = report;
-  const open = findings.filter((finding) => finding.status !== 'fixed');
+  const { meta, findings, fixLog, state } = report;
+  const dismissed = findings.filter((f) => f.dismissed !== undefined);
+  const open = findings.filter(
+    (finding) => finding.status !== 'fixed' && finding.dismissed === undefined,
+  );
   const fresh = open.filter((finding) => finding.status === 'new');
   const existing = open.filter((finding) => finding.status === 'existing');
 
@@ -167,13 +165,6 @@ export function renderComment(report: Report): string {
     '',
   ];
 
-  if (fixed.length) {
-    out.push(
-      `${list(fixed)} ${fixed.length === 1 ? 'is' : 'are'} fixed since the last run.`,
-      '',
-    );
-  }
-
   if (fresh.length) {
     out.push(
       '|                    | New in this PR | Already on main |',
@@ -194,6 +185,20 @@ export function renderComment(report: Report): string {
     ]
       .filter((lines) => lines.length)
       .flatMap((lines, index) => (index ? ['---', '', ...lines] : lines)),
+    ...details(
+      `🟢 Fixed in this PR (${fixLog.length})`,
+      fixLog.map(
+        (entry) =>
+          `- ~~${entry.id}~~ ${text(entry.summary || 'Issue')} · fixed in ${code(entry.sha.slice(0, 7))}`,
+      ),
+    ),
+    ...details(
+      `Dismissed by the agent (${dismissed.length})`,
+      dismissed.map(
+        (finding) =>
+          `- ${finding.id} ${text(finding.summary)} · ${code(finding.where.name)} · ${text(finding.dismissed ?? '')}`,
+      ),
+    ),
     ...details(`Already on main (${existing.length})`, existing.map(shortRef)),
     ...details(
       'Not checked automatically',

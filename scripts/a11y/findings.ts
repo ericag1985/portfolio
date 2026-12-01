@@ -7,6 +7,7 @@ import type {
   Criterion,
   Finding,
   FixKind,
+  FixLogEntry,
   IdState,
   Impact,
   LintFile,
@@ -222,17 +223,24 @@ export function parseIdState(previous: string | undefined): IdState {
   const match = previous ? marker.exec(previous) : null;
   if (match) {
     try {
-      const state = JSON.parse(match[1]) as Partial<IdState>;
+      const state = JSON.parse(match[1]) as Partial<
+        Omit<IdState, 'open'> & { open: IdState['open'] | string[] }
+      >;
+      // #19 stored `open` as a list of keys, without summaries.
+      const open = Array.isArray(state.open)
+        ? Object.fromEntries(state.open.map((key) => [key, '']))
+        : (state.open ?? {});
       return {
         next: state.next ?? 1,
         ids: state.ids ?? {},
-        open: state.open ?? [],
+        open,
+        fixed: state.fixed ?? {},
       };
     } catch {
       // A hand-edited or truncated comment starts the numbering over.
     }
   }
-  return { next: 1, ids: {}, open: [] };
+  return { next: 1, ids: {}, open: {}, fixed: {} };
 }
 
 export function serializeIdState(state: IdState): string {
@@ -240,6 +248,7 @@ export function serializeIdState(state: IdState): string {
 }
 
 function group(draft: Draft): number {
+  if (draft.dismissed !== undefined) return 5;
   if (draft.status === 'new') {
     if (draft.impact === 'review') return 2;
     return draft.source !== 'agent' &&
@@ -273,27 +282,45 @@ export type BuildInput = {
 export type Report = {
   meta: ScanResult['meta'];
   findings: Finding[];
-  /** IDs fixed since the last report or fixed against the base branch. */
-  fixed: string[];
+  /** Everything fixed during this PR, oldest ID first. */
+  fixLog: FixLogEntry[];
   state: IdState;
   blocking: number;
 };
 
+function idNumber(id: string): number {
+  return Number(id.replace('A11Y-', ''));
+}
+
 export function buildReport(input: BuildInput): Report {
   const { head, base, lint, agent, previous, cwd = process.cwd() } = input;
 
-  // With an agent, it triages axe's "incomplete" results; without one,
-  // they are shown as-is for a human to look at.
-  const headRaw = head.findings.filter(
-    (item) => item.result === 'violation' || !agent,
-  );
   // Incomplete results already on main count as existing too, so the same
   // "needs a look" item isn't raised as new on every PR.
   const baseKeys = new Set((base?.findings ?? []).map((item) => item.key));
 
-  const drafts: Draft[] = mergeAxe(headRaw).map((draft) =>
+  const drafts: Draft[] = mergeAxe(head.findings).map((draft) =>
     baseKeys.has(draft.key) ? { ...draft, status: 'existing' } : draft,
   );
+
+  // The agent gives each axe "incomplete" item a verdict. Confirmed items
+  // keep their axe key (and so their ID); dismissed ones are listed with the
+  // reason; items with no verdict stay under "Needs a human look".
+  for (const draft of drafts) {
+    if (draft.source !== 'axe' || draft.impact !== 'review') continue;
+    const verdict = agent?.incomplete?.[draft.key];
+    if (!verdict) continue;
+    if (verdict.verdict === 'dismiss') {
+      draft.dismissed = verdict.reason;
+      continue;
+    }
+    if (verdict.summary) draft.summary = verdict.summary;
+    if (verdict.fixHint) draft.fixHint = verdict.fixHint;
+    const wcag = (verdict.wcag ?? [])
+      .map(criterion)
+      .filter((value): value is Criterion => value !== null);
+    if (wcag.length) draft.wcag = wcag;
+  }
 
   const headKeys = new Set(drafts.map((draft) => draft.key));
   const baseOnly = mergeAxe(
@@ -315,7 +342,12 @@ export function buildReport(input: BuildInput): Report {
   }
 
   const prev = parseIdState(previous);
-  const state: IdState = { next: prev.next, ids: { ...prev.ids }, open: [] };
+  const state: IdState = {
+    next: prev.next,
+    ids: { ...prev.ids },
+    open: {},
+    fixed: { ...prev.fixed },
+  };
   const findings: Finding[] = sortDrafts(drafts).map((draft) => {
     let id = state.ids[draft.key];
     if (!id) {
@@ -326,24 +358,39 @@ export function buildReport(input: BuildInput): Report {
     return { id, ...draft };
   });
 
-  state.open = findings
-    .filter((finding) => finding.status !== 'fixed')
-    .map((finding) => finding.key);
+  for (const finding of findings) {
+    if (finding.status !== 'fixed' && finding.dismissed === undefined) {
+      state.open[finding.key] = finding.summary;
+    }
+  }
 
-  const openNow = new Set(state.open);
-  const fixed = new Set<string>(
-    prev.open
-      .filter((key) => !openNow.has(key) && prev.ids[key])
-      .map((key) => prev.ids[key]),
+  // An item that comes back leaves the log and is open again, same ID.
+  for (const key of Object.keys(state.open)) delete state.fixed[key];
+
+  const dismissedNow = new Set(
+    findings.filter((f) => f.dismissed !== undefined).map((f) => f.key),
   );
-  findings
-    .filter((finding) => finding.status === 'fixed')
-    .forEach((finding) => fixed.add(finding.id));
+  const sha = head.meta.sha;
+  for (const [key, summary] of Object.entries(prev.open)) {
+    if (key in state.open || dismissedNow.has(key) || !prev.ids[key]) continue;
+    state.fixed[key] ??= { id: prev.ids[key], summary, sha };
+  }
+  for (const finding of findings) {
+    if (finding.status === 'fixed') {
+      state.fixed[finding.key] ??= {
+        id: finding.id,
+        summary: finding.summary,
+        sha,
+      };
+    }
+  }
 
   return {
     meta: head.meta,
     findings,
-    fixed: [...fixed].sort((a, b) => Number(a.slice(5)) - Number(b.slice(5))),
+    fixLog: Object.values(state.fixed).sort(
+      (a, b) => idNumber(a.id) - idNumber(b.id),
+    ),
     state,
     blocking: findings.filter(isBlocking).length,
   };
