@@ -35,7 +35,7 @@ export const Blockers: Story = {
         Last updated three days ago
       </p>
       <input type="text" placeholder="Email" />
-      <div aria-hidden="true">
+      <div>
         <button type="button">Hidden but focusable</button>
       </div>
     </div>
@@ -59,7 +59,7 @@ export const Judgment: Story = {
     <div style={{ padding: 24, display: 'grid', gap: 12, maxWidth: 360 }}>
       <img src={photo} alt="image" width={240} height={140} />
       <p>
-        Read about the design system rebuild <a href="#case-study">here</a>.
+        Read about the design system rebuild <a href="#case-study">View design system study</a>.
       </p>
       <div onClick={() => undefined} style={{ cursor: 'pointer' }}>
         Open menu
