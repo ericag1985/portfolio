@@ -365,7 +365,9 @@ export function buildReport(input: BuildInput): Report {
   }
 
   // An item that comes back leaves the log and is open again, same ID.
-  for (const key of Object.keys(state.open)) delete state.fixed[key];
+  state.fixed = Object.fromEntries(
+    Object.entries(state.fixed).filter(([key]) => !(key in state.open)),
+  );
 
   const dismissedNow = new Set(
     findings.filter((f) => f.dismissed !== undefined).map((f) => f.key),
