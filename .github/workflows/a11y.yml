@@ -22,8 +22,10 @@ jobs:
   report:
     name: A11y report
     # Marking a PR ready doesn't rescan: the commit was already scanned on
-    # push. The hand-off-on-ready job below handles that event.
+    # push. The Hand off job below handles that event on its own.
     if: github.event.action != 'ready_for_review'
+    outputs:
+      blocking: ${{ steps.render.outputs.blocking }}
     concurrency:
       group: a11y-${{ github.event.pull_request.number }}
       cancel-in-progress: true
@@ -113,9 +115,11 @@ jobs:
           git clean -fdq
 
       - name: Render report
+        id: render
         run: |
           npm run a11y:render
           cat a11y-report/comment.md >> "$GITHUB_STEP_SUMMARY"
+          echo "blocking=$(jq .blocking a11y-report/summary.json)" >> "$GITHUB_OUTPUT"
 
       - name: Post report
         if: env.SAME_REPO == 'true'
@@ -127,36 +131,6 @@ jobs:
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@a11y-report/comment.md > /dev/null
           fi
-
-      # Blockers hold the PR back from review. A clean report hands it to
-      # Grok, but only once the PR is out of draft. If the PR is marked ready
-      # after this runs, the hand-off-on-ready job (or claude.yml, on runner
-      # rounds) adds needs-review instead: whichever finishes last hands off.
-      - name: Hand off
-        if: env.SAME_REPO == 'true'
-        env:
-          WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
-          WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
-        run: |
-          labels="repos/$GITHUB_REPOSITORY/issues/$PR/labels"
-          if [ "$(jq .blocking a11y-report/summary.json)" -gt 0 ]; then
-            gh api "$labels" -f 'labels[]=a11y-blocked' > /dev/null
-            gh api -X DELETE "$labels/needs-review" > /dev/null 2>&1 || true
-            exit 0
-          fi
-          gh api -X DELETE "$labels/a11y-blocked" > /dev/null 2>&1 || true
-          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft)" = "true" ]; then
-            echo "PR is a draft; needs-review waits for ready_for_review."
-            exit 0
-          fi
-          gh api "$labels" -f 'labels[]=needs-review' > /dev/null
-          # Labels set with github.token can't trigger other workflows, so
-          # the review routine is pinged directly, as claude.yml does.
-          [ -n "$WEBHOOK_URL" ] || exit 0
-          curl -fsS -X POST "$WEBHOOK_URL" \
-            -H "Authorization: $WEBHOOK_AUTH" \
-            -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
 
       - name: Fail on new blockers
         run: |
@@ -174,33 +148,65 @@ jobs:
           path: a11y-report/
           retention-days: 14
 
-  # A PR marked ready after its scan finished gets handed off here, from the
-  # A11y check on its head commit. Clean: needs-review and a ping. Failed:
-  # nothing. Still running: nothing, since that run's own hand-off will see
-  # the PR as ready.
-  hand-off-on-ready:
-    name: Hand off on ready
+  # The one place labels change. It waits for the report, so it shows after
+  # it in the Checks list, and it also runs on ready_for_review, when the
+  # report job is skipped and the head commit's last scan decides.
+  handoff:
+    name: Hand off
+    needs: report
     if: >-
-      github.event.action == 'ready_for_review' &&
+      always() &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       PR: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      ACTION: ${{ github.event.action }}
+      REPORT: ${{ needs.report.result }}
+      BLOCKING: ${{ needs.report.outputs.blocking }}
       GH_TOKEN: ${{ github.token }}
       WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
       WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
     steps:
-      - name: Hand off if the scan is clean
+      - name: Hand off
         run: |
-          result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=A11y%20report" \
-            --jq '[.check_runs[] | select(.conclusion != "skipped")] | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
-          echo "A11y report on $HEAD_SHA: $result"
-          [ "$result" = "completed success" ] || exit 0
-          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=needs-review' > /dev/null
-          [ -n "$WEBHOOK_URL" ] || exit 0
-          curl -fsS -X POST "$WEBHOOK_URL" \
-            -H "Authorization: $WEBHOOK_AUTH" \
-            -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+          labels="repos/$GITHUB_REPOSITORY/issues/$PR/labels"
+          # Labels set with github.token can't trigger other workflows, so
+          # the review routine is pinged directly, as claude.yml does.
+          to_review() {
+            gh api "$labels" -f 'labels[]=needs-review' > /dev/null
+            [ -n "$WEBHOOK_URL" ] || return 0
+            curl -fsS -X POST "$WEBHOOK_URL" \
+              -H "Authorization: $WEBHOOK_AUTH" \
+              -H 'Content-Type: application/json' \
+              -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+          }
+
+          # Marked ready: no new scan, so the head commit's last one decides.
+          # If that scan is still running, its own hand-off sees the PR as
+          # ready when it finishes.
+          if [ "$ACTION" = "ready_for_review" ]; then
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=A11y%20report" \
+              --jq '[.check_runs[] | select(.conclusion != "skipped")] | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+            echo "Last A11y report on $HEAD_SHA: $result"
+            [ "$result" = "completed success" ] && to_review
+            exit 0
+          fi
+
+          # A cancelled or broken scan (no count) changes nothing.
+          if [ -z "$BLOCKING" ]; then
+            echo "Report $REPORT without a count; labels unchanged."
+            exit 0
+          fi
+          if [ "$BLOCKING" -gt 0 ]; then
+            gh api "$labels" -f 'labels[]=a11y-blocked' > /dev/null
+            gh api -X DELETE "$labels/needs-review" > /dev/null 2>&1 || true
+            exit 0
+          fi
+          gh api -X DELETE "$labels/a11y-blocked" > /dev/null 2>&1 || true
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft)" = "true" ]; then
+            echo "Clean, but the PR is a draft; needs-review waits for ready."
+            exit 0
+          fi
+          to_review

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildReport, parseIdState } from './findings.ts';
+import { buildReport, keyOf, parseIdState } from './findings.ts';
 import {
   agentOutput,
   contrastMaybe,
@@ -177,7 +177,7 @@ describe('buildReport', () => {
     expect(back.blocking).toBe(2);
   });
 
-  it('drops a logged item from the fix log when it comes back dismissed', () => {
+  it('keeps a logged item in the fix log when it comes back dismissed', () => {
     const key = dismissMaybe.key;
     const confirmedAgent = {
       incomplete: {
@@ -211,10 +211,13 @@ describe('buildReport', () => {
       agent: agentOutput,
       previous: renderComment(fixed),
     });
-    expect(dismissed.state.fixed).not.toHaveProperty(key);
+    expect(dismissed.state.fixed).toHaveProperty(key);
     expect(
       dismissed.findings.find((f) => f.key === key)?.dismissed,
     ).toBeDefined();
+    expect(dismissedSection(renderComment(dismissed))).not.toContain(
+      fixed.state.fixed[key].id,
+    );
   });
 
   it('gives a new finding the next number', () => {
@@ -348,6 +351,108 @@ describe('buildReport', () => {
     );
   });
 
+  it('keeps an agent finding ID when the agent renames the problem', () => {
+    const first = renderComment(blocked);
+    const renamed = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: {
+        ...agentOutput,
+        findings: (agentOutput.findings ?? []).map((finding) => ({
+          ...finding,
+          rule: 'alt-not-descriptive',
+          summary: 'Alt text "image" says nothing about the photo',
+        })),
+      },
+      previous: first,
+    });
+    const alt = renamed.findings.find((f) => f.source === 'agent');
+    expect(alt?.id).toBe('A11Y-6');
+    expect(renamed.fixLog).toEqual([]);
+  });
+
+  it('keeps two agent findings on one element apart', () => {
+    const base = (agentOutput.findings ?? [])[0];
+    const report = buildReport({
+      head: { ...baseScan, findings: [] },
+      agent: {
+        findings: [
+          base,
+          { ...base, rule: 'alt-too-long', summary: 'Alt text is a paragraph' },
+        ],
+      },
+    });
+    const ids = report.findings.map((f) => f.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('moves IDs stored under the old rule-based key to the new key', () => {
+    const finding = (agentOutput.findings ?? [])[0];
+    const oldKey = legacyKeyForTest(finding);
+    const previous = `<!-- a11y-ids ${JSON.stringify({
+      next: 5,
+      ids: { [oldKey]: 'A11Y-4' },
+      open: { [oldKey]: finding.summary },
+      fixed: {},
+      lastAgent: { findings: [finding] },
+    })} -->`;
+    const report = buildReport({
+      head: { ...baseScan, findings: [] },
+      agent: { findings: [finding] },
+      previous,
+    });
+    expect(report.findings[0].id).toBe('A11Y-4');
+    expect(report.fixLog).toEqual([]);
+    expect(report.state.next).toBe(5);
+  });
+
+  it('logs as fixed an item confirmed before and dismissed now', () => {
+    const previous = renderComment(blocked);
+    const report = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: {
+        ...agentOutput,
+        incomplete: {
+          ...agentOutput.incomplete,
+          [confirmMaybe.key]: { verdict: 'dismiss', reason: 'Now underlined.' },
+        },
+      },
+      previous,
+    });
+    expect(report.fixLog.map((entry) => entry.id)).toEqual(['A11Y-5']);
+    expect(dismissedSection(renderComment(report))).not.toContain('A11Y-5');
+  });
+
+  it('keeps a fixed item in the log when the agent dismisses it again', () => {
+    const dismiss = {
+      ...agentOutput,
+      incomplete: {
+        ...agentOutput.incomplete,
+        [confirmMaybe.key]: { verdict: 'dismiss' as const, reason: 'Fixed.' },
+      },
+    };
+    const second = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: dismiss,
+      previous: renderComment(blocked),
+    });
+    const third = buildReport({
+      head: blockedScan,
+      base: baseScan,
+      agent: dismiss,
+      previous: renderComment(second),
+    });
+    expect(third.fixLog.map((entry) => entry.id)).toEqual(['A11Y-5']);
+    expect(dismissedSection(renderComment(third))).not.toContain('A11Y-5');
+  });
+
+  it('keeps a first-time dismissal under Dismissed', () => {
+    expect(blocked.fixLog).toEqual([]);
+    expect(dismissedSection(renderComment(blocked))).toContain('A11Y-8');
+  });
+
   it('starts numbering over when the hidden state is unreadable', () => {
     expect(parseIdState('<!-- a11y-ids {broken -->')).toEqual({
       next: 1,
@@ -403,3 +508,24 @@ describe('renderComment', () => {
     );
   });
 });
+
+/** The earlier, rule-based agent key, rebuilt here to test the migration. */
+function legacyKeyForTest(item: {
+  rule: string;
+  where: { kind: string; name: string };
+  selector?: string;
+}): string {
+  return keyOf([
+    'agent',
+    item.rule,
+    item.where.kind,
+    item.where.name,
+    item.selector,
+  ]);
+}
+
+/** The "Dismissed by the agent" section of a comment, or "" if there's none. */
+function dismissedSection(comment: string): string {
+  const match = /Dismissed by the agent[\s\S]*?<\/details>/.exec(comment);
+  return match ? match[0] : '';
+}

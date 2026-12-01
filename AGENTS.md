@@ -90,8 +90,9 @@ across runs.
   removes `a11y-blocked`, adds `needs-review`, and pings Grok. If the report
   came back clean while the PR was still a draft, `needs-review` is added
   when the PR is marked ready: by `claude.yml` on runner rounds, and by the
-  A11y workflow's hand-off-on-ready job otherwise. Marking a PR ready doesn't
-  rescan it. `needs-review` never goes on a UI PR before a clean report. Grok
+  A11y workflow's `Hand off` job otherwise. Marking a PR ready doesn't rescan
+  it. All of the workflow's label changes happen in `Hand off`, which runs
+  after the report. `needs-review` never goes on a UI PR before a clean report. Grok
   reads the report as part of its review and doesn't re-flag what it already
   says.
 - **If the agent didn't run on a commit,** the report keeps its earlier
