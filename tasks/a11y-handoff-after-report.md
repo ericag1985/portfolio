@@ -3,14 +3,14 @@
 ## Goal
 
 The A11y workflow hands off from one job that runs after the report, so the
-Checks list reads in order and the hand-off rules live in one place. On #27,
-`Hand off on ready` showed as skipped before `A11y report` had even
-started. That was correct, because the event wasn't `ready_for_review`, but
-it looked like the hand-off had been skipped.
+Checks list reads in order and the hand-off rules live in one place. Today,
+on any event other than `ready_for_review`, `Hand off on ready` shows as
+skipped before `A11y report` has even started. The skip is correct, but it
+looks like the hand-off was skipped.
 
 ## Inputs
 
-- `.github/workflows/a11y.yml` as of #25. Today it has a `Hand off` step
+- `.github/workflows/a11y.yml`, which today has a `Hand off` step
   inside the `A11y report` job and a separate `Hand off on ready` job.
 
 ## API
@@ -45,7 +45,7 @@ it looked like the hand-off had been skipped.
       head commit's last A11y check.
 - [ ] A report that errors without a count changes no labels.
 - [ ] The workflow YAML parses, and `npm run lint` passes.
-- [ ] After merge: the all-clear demo shows `A11y report`, then `Hand off`.
+- [ ] After merge, a clean demo PR shows `A11y report`, then `Hand off`.
       Marked ready, it gets `needs-review`.
 
 ## Out of scope

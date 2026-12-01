@@ -509,7 +509,7 @@ describe('renderComment', () => {
   });
 });
 
-/** The agent key used before #26, rebuilt here to test the migration. */
+/** The earlier, rule-based agent key, rebuilt here to test the migration. */
 function legacyKeyForTest(item: {
   rule: string;
   where: { kind: string; name: string };

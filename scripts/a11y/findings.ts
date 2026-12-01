@@ -207,7 +207,7 @@ export function agentKey(item: AgentFinding, rule?: string): string {
   ]);
 }
 
-/** The key before #26 showed rule names drifting; used to migrate state. */
+/** The earlier, rule-based agent key. Only used to migrate saved state. */
 function legacyAgentKey(item: AgentFinding): string {
   return keyOf([
     'agent',
