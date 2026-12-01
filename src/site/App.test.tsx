@@ -63,9 +63,12 @@ test('has header, nav, and main landmarks and exactly one h1', () => {
   expect(
     main.getAllByRole('heading', { level: 2 }).map((h) => h.textContent),
   ).toEqual(['About', 'Experience', 'Work demos']);
+  // Scoped to Work demos: Experience has its own h3s (employers).
   expect(
-    main.getAllByRole('heading', { level: 3 }).map((h) => h.textContent),
-  ).toEqual(expect.arrayContaining(['Component lab', 'Accessibility checker']));
+    within(main.getByRole('region', { name: 'Work demos' }))
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent),
+  ).toEqual(['Component lab', 'Accessibility checker']);
 });
 
 test('the photo has the exact alt text, size, and a webp source', () => {
