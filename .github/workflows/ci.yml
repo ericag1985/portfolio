@@ -13,42 +13,73 @@ concurrency:
 env:
   STORYBOOK_DISABLE_TELEMETRY: 1
 
+# Each job is its own check on the PR, so a failure points at one stage.
+# Jobs run in parallel; none depends on another's output.
 jobs:
-  verify:
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
+      - run: npm ci
       - name: Check design token output
         run: npm run tokens:check
-
       - name: Typecheck
         run: npm run typecheck
-
       - name: Lint
         run: npm run lint
 
-      - name: Unit tests
-        run: npm run test:unit
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
 
-      - name: Build site
-        run: npm run build
+  build-site:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
 
-      - name: Build Storybook
-        run: npm run build-storybook
+  build-storybook:
+    name: Build Storybook
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build-storybook
 
+  storybook-tests:
+    name: Storybook tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
-
       - name: Storybook tests
         run: npm run test:storybook
