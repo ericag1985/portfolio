@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildReport, parseIdState } from './findings.ts';
 import {
   agentOutput,
+  contrastMaybe,
   baseScan,
   blockedScan,
   confirmMaybe,
@@ -70,7 +71,7 @@ describe('buildReport', () => {
       ['A11Y-2', 'color-contrast', 'Card / Muted'],
       ['A11Y-3', 'landmark-unique', 'Portfolio'],
       ['A11Y-4', 'color-contrast', 'Badge / Default'],
-      ['A11Y-5', 'color-contrast', 'Card / Hover'],
+      ['A11Y-5', 'link-in-text-block', 'Card / Hover'],
       ['A11Y-6', 'alt-meaningful', 'Portfolio'],
       ['A11Y-7', 'heading-order', 'Sidebar / Default'],
       ['A11Y-8', 'color-contrast', 'Hero / Default'],
@@ -97,8 +98,8 @@ describe('buildReport', () => {
     expect(confirmed).toMatchObject({
       id: 'A11Y-5',
       impact: 'review',
-      summary: 'Card note text is too light, about 2.8:1',
-      fixHint: 'Use --ds-color-text-secondary (4.6:1).',
+      summary: 'Card note link only differs from text by color',
+      fixHint: 'Underline the link.',
     });
     expect(confirmed?.dismissed).toBeUndefined();
   });
@@ -263,6 +264,88 @@ describe('buildReport', () => {
       wcag: [expect.objectContaining({ sc: '1.1.1' })],
     });
     expect(report.blocking).toBe(1);
+  });
+
+  it('blocks on a confirmed contrast failure, using axe impact', () => {
+    const report = buildReport({
+      head: { ...baseScan, findings: [contrastMaybe] },
+      agent: {
+        incomplete: {
+          [contrastMaybe.key]: {
+            verdict: 'confirm',
+            reason: 'Grey on white measures about 1.9:1.',
+            summary: 'Notice text is about 1.9:1 contrast',
+          },
+        },
+      },
+    });
+    expect(report.findings[0]).toMatchObject({
+      impact: 'serious',
+      status: 'new',
+    });
+    expect(report.blocking).toBe(1);
+  });
+
+  it('keeps agent findings open when the agent did not run', () => {
+    const first = renderComment(blocked);
+    const noAgent = buildReport({
+      head: fixedScan,
+      base: baseScan,
+      previous: first,
+    });
+    expect(noAgent.agentStale).toBe(true);
+    const alt = noAgent.findings.find((f) => f.rule === 'alt-meaningful');
+    expect(alt).toMatchObject({ id: 'A11Y-6', status: 'new' });
+    expect(noAgent.fixLog.map((entry) => entry.id)).toEqual([
+      'A11Y-1',
+      'A11Y-2',
+    ]);
+    expect(
+      noAgent.findings.find((f) => f.key === confirmMaybe.key)?.summary,
+    ).toBe('Card note link only differs from text by color');
+    expect(
+      noAgent.findings.find((f) => f.key === dismissMaybe.key)?.dismissed,
+    ).toBeDefined();
+    expect(renderComment(noAgent)).toContain(
+      "⚠️ Agent review didn't run on this commit",
+    );
+  });
+
+  it('warns when the agent did not run on the first scan', () => {
+    const report = buildReport({ head: fixedScan, base: baseScan });
+    expect(report.agentStale).toBe(true);
+    expect(renderComment(report)).toContain(
+      "⚠️ Agent review didn't run on this commit",
+    );
+  });
+
+  it('counts empty agent output as a run', () => {
+    const report = buildReport({
+      head: fixedScan,
+      base: baseScan,
+      agent: {},
+      previous: renderComment(blocked),
+    });
+    expect(report.agentStale).toBe(false);
+    expect(report.fixLog.map((entry) => entry.id)).toContain('A11Y-6');
+  });
+
+  it('survives agent text containing -->', () => {
+    const tricky = buildReport({
+      head: blockedScan,
+      agent: {
+        ...agentOutput,
+        findings: (agentOutput.findings ?? []).map((finding) => ({
+          ...finding,
+          summary: 'Arrow --> breaks <!-- comments',
+        })),
+      },
+    });
+    const state = parseIdState(renderComment(tricky));
+    expect(state.next).toBe(tricky.state.next);
+    expect(state.lastAgent?.findings?.[0].summary).toBe(
+      'Arrow --> breaks <!-- comments',
+    );
   });
 
   it('starts numbering over when the hidden state is unreadable', () => {

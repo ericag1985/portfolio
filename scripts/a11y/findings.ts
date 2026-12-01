@@ -235,6 +235,7 @@ export function parseIdState(previous: string | undefined): IdState {
         ids: state.ids ?? {},
         open,
         fixed: state.fixed ?? {},
+        lastAgent: state.lastAgent,
       };
     } catch {
       // A hand-edited or truncated comment starts the numbering over.
@@ -243,8 +244,12 @@ export function parseIdState(previous: string | undefined): IdState {
   return { next: 1, ids: {}, open: {}, fixed: {} };
 }
 
+/**
+ * `>` is escaped (valid JSON) so agent text containing `-->` can't end the
+ * HTML comment early.
+ */
 export function serializeIdState(state: IdState): string {
-  return `<!-- a11y-ids ${JSON.stringify(state)} -->`;
+  return `<!-- a11y-ids ${JSON.stringify(state).replace(/>/g, '\\u003e')} -->`;
 }
 
 function group(draft: Draft): number {
@@ -286,6 +291,8 @@ export type Report = {
   fixLog: FixLogEntry[];
   state: IdState;
   blocking: number;
+  /** True when this run had no agent output (any earlier output was reused). */
+  agentStale: boolean;
 };
 
 function idNumber(id: string): number {
@@ -293,7 +300,23 @@ function idNumber(id: string): number {
 }
 
 export function buildReport(input: BuildInput): Report {
-  const { head, base, lint, agent, previous, cwd = process.cwd() } = input;
+  const { head, base, lint, previous, cwd = process.cwd() } = input;
+  const prev = parseIdState(previous);
+
+  // No agent output (the agent was skipped or failed) means no change to
+  // what the agent said last time: its findings stay open and its verdicts
+  // stand, and nothing it found is logged as fixed.
+  const agentStale = input.agent === undefined;
+  const agent = input.agent ?? prev.lastAgent;
+
+  // axe's own impact for each key, so a confirmed contrast item can block.
+  const toolImpact = new Map<string, Impact>();
+  for (const item of head.findings) {
+    const current = toolImpact.get(item.key);
+    if (!current || impactRank[item.impact] > impactRank[current]) {
+      toolImpact.set(item.key, item.impact);
+    }
+  }
 
   // Incomplete results already on main count as existing too, so the same
   // "needs a look" item isn't raised as new on every PR.
@@ -316,6 +339,11 @@ export function buildReport(input: BuildInput): Report {
     }
     if (verdict.summary) draft.summary = verdict.summary;
     if (verdict.fixHint) draft.fixHint = verdict.fixHint;
+    // Contrast is measured, not judged: once confirmed it keeps axe's
+    // impact, so a serious failure blocks like any other.
+    if (draft.rule === 'color-contrast') {
+      draft.impact = toolImpact.get(draft.key) ?? 'serious';
+    }
     const wcag = (verdict.wcag ?? [])
       .map(criterion)
       .filter((value): value is Criterion => value !== null);
@@ -341,12 +369,12 @@ export function buildReport(input: BuildInput): Report {
     if (fix) draft.fix = fix;
   }
 
-  const prev = parseIdState(previous);
   const state: IdState = {
     next: prev.next,
     ids: { ...prev.ids },
     open: {},
     fixed: { ...prev.fixed },
+    lastAgent: agent,
   };
   const findings: Finding[] = sortDrafts(drafts).map((draft) => {
     let id = state.ids[draft.key];
@@ -398,5 +426,6 @@ export function buildReport(input: BuildInput): Report {
     ),
     state,
     blocking: findings.filter(isBlocking).length,
+    agentStale,
   };
 }
