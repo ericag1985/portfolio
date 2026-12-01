@@ -1,6 +1,6 @@
 <!-- a11y-report -->
 
-### ✅ Accessibility: no new issues
+## ✅ Accessibility: no new issues
 
 Commit `e4f5a6b` · 14 stories × light/dark · 3 site pages · [full run](https://github.com/example/repo/actions/runs/1)
 

@@ -85,9 +85,18 @@ function item(finding: Finding): string {
   return lines.join('\n');
 }
 
-function section(title: string, findings: Finding[]): string[] {
+/**
+ * GitHub comments allow no CSS, so color comes from emoji and hierarchy from
+ * heading levels: the verdict is h2, sections h3, and items bold text.
+ */
+function section(dot: string, title: string, findings: Finding[]): string[] {
   if (!findings.length) return [];
-  return [`#### ${title}`, '', findings.map(item).join('\n\n'), ''];
+  return [
+    `### ${dot} ${title} (${findings.length})`,
+    '',
+    findings.map(item).join('\n\n---\n\n'),
+    '',
+  ];
 }
 
 function shortRef(finding: Finding): string {
@@ -133,10 +142,10 @@ export function renderComment(report: Report): string {
   );
 
   const verdict = blocking.length
-    ? `### ❌ Accessibility: ${plural(blocking.length, 'new issue blocks', 'new issues block')} merge`
+    ? `## ❌ Accessibility: ${plural(blocking.length, 'new issue blocks', 'new issues block')} merge`
     : fresh.length
-      ? '### ✅ Accessibility: nothing blocks merge'
-      : '### ✅ Accessibility: no new issues';
+      ? '## ✅ Accessibility: nothing blocks merge'
+      : '## ✅ Accessibility: no new issues';
 
   const metaParts = [
     `Commit ${code(meta.sha.slice(0, 7))}`,
@@ -177,9 +186,9 @@ export function renderComment(report: Report): string {
   }
 
   out.push(
-    ...section('Fix before merge', blocking),
-    ...section('Should fix', shouldFix),
-    ...section('Needs a human look', review),
+    ...section('🔴', 'Fix before merge', blocking),
+    ...section('🟡', 'Should fix', shouldFix),
+    ...section('🔵', 'Needs a human look', review),
     ...details(`Already on main (${existing.length})`, existing.map(shortRef)),
     ...details(
       'Not checked automatically',
