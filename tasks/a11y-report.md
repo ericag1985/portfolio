@@ -34,9 +34,14 @@ Both are out of scope here.
 ### Running it
 
 - `npm run a11y:scan` runs axe against everything and writes
-  `a11y-report/results.json`.
-- `npm run a11y:render` turns the results JSON (with the agent's additions)
-  into `a11y-report/comment.md`.
+  `a11y-report/head.json` (raw per-theme results plus the target list).
+  `--artifacts <dir>` also saves an accessibility-tree snapshot and a
+  screenshot of every target for the agent. `A11Y_CHROMIUM_PATH` points it
+  at a different Chromium when the installed one doesn't match Playwright.
+- `npm run a11y:render` builds the report from `head.json` and any of
+  `base.json`, `lint.json`, `agent.json`, and `previous.md` that exist. It
+  writes `results.json`, `comment.md`, and `summary.json`
+  (`{ "blocking": n }`).
 
 Both run locally with no GitHub access.
 
@@ -45,19 +50,16 @@ Both run locally with no GitHub access.
 ```ts
 type Finding = {
   id: string; // "A11Y-3", stable across runs (see IDs)
-  key: string; // hash of rule + target + story/page + theme
+  key: string; // see IDs
   source: 'axe' | 'lint' | 'agent';
   rule: string; // e.g. "button-name"; agent findings use a short slug
-  ruleUrl?: string; // axe help URL
-  wcag: {
-    sc: string;
-    name: string;
-    level: 'A' | 'AA' | 'AAA';
-    url: string;
-  } | null; // null = best practice
+  ruleUrl?: string; // axe or jsx-a11y rule docs
+  wcag: { sc: string; name: string; level: 'A' | 'AA' | 'AAA'; url: string }[]; // empty = best practice
   impact: 'critical' | 'serious' | 'moderate' | 'minor' | 'review';
-  where: { kind: 'story' | 'page'; name: string; themes: ('light' | 'dark')[] };
-  selector?: string;
+  where: { kind: 'story' | 'page' | 'file'; name: string };
+  themes: ('light' | 'dark')[];
+  selector?: string; // first failing element; for lint, the line
+  more: number; // how many more elements fail the same rule in the same place
   summary: string; // one line, plain language
   fixHint?: string; // one line
   status: 'new' | 'existing' | 'fixed';
@@ -65,13 +67,22 @@ type Finding = {
 };
 ```
 
+`fix` defaults by rule and the agent can override it. axe `incomplete`
+results go to the agent to confirm or drop. Without an agent, they're
+shown under "Needs a human look".
+
 ### IDs
 
-- Each finding's `key` is a hash of rule, target, story or page, and theme.
-  The same issue gets the same key on every run.
-- The comment ends with `<!-- a11y-ids {"<key>":"A11Y-1",...} -->`. Keys
-  already in that map keep their ID. New keys get the next number.
-- The same issue in light and dark is one finding with both themes listed.
+- A finding's `key` is a hash of source, rule, and story, page, or file. It
+  leaves out the theme, so the same issue in light and dark is one finding
+  with both themes listed. For tool findings it also leaves out the
+  selector, so one rule failing on several elements in one place is one
+  finding with a `more` count.
+- The comment ends with
+  `<!-- a11y-ids {"next":6,"ids":{"<key>":"A11Y-1",...},"open":[...]} -->`.
+  Keys already in `ids` keep their ID, and new keys get `next`. `open`
+  lists the keys that were open last run, so the next run can say what got
+  fixed.
 
 ### WCAG links
 
@@ -136,7 +147,9 @@ Fix with `@claude fix A11Y-1 A11Y-2`, or fix by hand and push. This comment upda
 <!-- a11y-ids {…} -->
 ```
 
-When nothing blocks, the heading is `### ✅ Accessibility: no new issues`.
+When nothing blocks, the heading is `### ✅ Accessibility: no new issues`,
+or `### ✅ Accessibility: nothing blocks merge` when there are new
+non-blocking findings (which are then listed as above).
 Findings fixed since the last run are listed in one line ("A11Y-1 and A11Y-2
 are fixed since the last run."), and the "Already on main" and
 "Not checked automatically" sections stay collapsed.
@@ -151,7 +164,8 @@ Rules:
 
 ## Pipeline (`.github/workflows/a11y.yml`)
 
-1. Triggers on `pull_request` with `paths: ['src/**', '.storybook/**']`.
+1. Triggers on `pull_request` (opened, synchronize, reopened,
+   ready_for_review) with `paths: ['src/**', '.storybook/**']`.
 2. Builds the site and Storybook for the PR and for the base branch.
 3. Runs `a11y:scan` on both, then marks each finding `new`, `existing`, or
    `fixed`.
@@ -170,7 +184,8 @@ Rules:
 6. Handoff:
    - If there are new blockers, the job adds `a11y-blocked`, removes
      `needs-review`, and fails the check.
-   - If it's clean, the job removes `a11y-blocked`, adds `needs-review`, and
+   - If it's clean, the job removes `a11y-blocked`. If the PR isn't a draft,
+     it also adds `needs-review` and
      pings the review webhook (the same `ALICE_REVIEW_WEBHOOK_*` secrets
      `claude.yml` uses).
 7. Fork PRs: secrets aren't available, so the agent step and the comment are

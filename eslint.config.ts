@@ -16,6 +16,7 @@ export default tseslint.config(
       'playwright-report/**',
       'test-results/**',
       'blob-report/**',
+      'a11y-report/**',
     ],
   },
   eslint.configs.recommended,
@@ -29,7 +30,7 @@ export default tseslint.config(
   react.configs.flat.recommended,
   react.configs.flat['jsx-runtime'],
   reactHooks.configs.flat['recommended-latest'],
-  jsxA11y.flatConfigs.recommended,
+  jsxA11y.flatConfigs.strict,
   ...storybook.configs['flat/recommended'],
   prettier,
   {

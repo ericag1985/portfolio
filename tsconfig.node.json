@@ -23,6 +23,7 @@
     "vitest.config.ts",
     "eslint.config.ts",
     "types/**/*.d.ts",
-    "src/component-lab/tokens/build.ts"
+    "src/component-lab/tokens/build.ts",
+    "scripts/**/*.ts"
   ]
 }

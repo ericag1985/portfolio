@@ -1,0 +1,161 @@
+name: A11y
+
+# Scans PRs that change UI and posts one accessibility report comment after
+# the review agent finishes. See tasks/a11y-report.md and AGENTS.md.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'src/**'
+      - '.storybook/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+
+concurrency:
+  group: a11y-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  STORYBOOK_DISABLE_TELEMETRY: 1
+
+jobs:
+  report:
+    name: A11y report
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      # Fork PRs get a read-only token and no secrets: no agent, no comment,
+      # no labels. The report still goes to the job summary.
+      SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Build PR
+        run: npm run build && npm run build-storybook
+
+      - name: Scan PR
+        run: >-
+          npm run a11y:scan -- --dist dist --out a11y-report/head.json
+          --artifacts a11y-report/snapshots --sha "$HEAD_SHA" --run-url "$RUN_URL"
+
+      - name: Lint (jsx-a11y)
+        run: npx eslint . -f json -o a11y-report/lint.json || true
+
+      # The base branch is built and scanned with this PR's scanner, so new
+      # and existing findings are compared like for like. If it fails, every
+      # finding counts as new.
+      - name: Build and scan base
+        run: |
+          git worktree add ../base "$BASE_SHA"
+          (cd ../base && npm ci && npm run build && npm run build-storybook) &&
+            npm run a11y:scan -- --dist ../base/dist --out a11y-report/base.json ||
+            echo "::warning::Base scan failed; every finding counts as new."
+
+      - name: PR diff
+        run: git diff "$BASE_SHA...$HEAD_SHA" > a11y-report/pr.diff
+
+      - name: Previous report
+        if: env.SAME_REPO == 'true'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- a11y-report -->"))][0].body // ""' \
+            > a11y-report/previous.md
+
+      # The agent only writes a11y-report/agent.json. If it fails, the report
+      # still posts with the tool findings.
+      - name: Agent review
+        if: env.SAME_REPO == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE }}
+          prompt: Read scripts/a11y/agent-prompt.md and follow it.
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,Write"
+            --disallowedTools "Bash"
+
+      - name: Render report
+        run: |
+          npm run a11y:render
+          cat a11y-report/comment.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post report
+        if: env.SAME_REPO == 'true'
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- a11y-report -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@a11y-report/comment.md > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@a11y-report/comment.md > /dev/null
+          fi
+
+      # Blockers hold the PR back from review. A clean report hands it to
+      # Grok, but only once the PR is out of draft (Claude marks it ready at
+      # the end of its round, which re-runs this workflow).
+      - name: Hand off
+        if: env.SAME_REPO == 'true'
+        env:
+          WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
+          WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
+        run: |
+          labels="repos/$GITHUB_REPOSITORY/issues/$PR/labels"
+          if [ "$(jq .blocking a11y-report/summary.json)" -gt 0 ]; then
+            gh api "$labels" -f 'labels[]=a11y-blocked' > /dev/null
+            gh api -X DELETE "$labels/needs-review" > /dev/null 2>&1 || true
+            exit 0
+          fi
+          gh api -X DELETE "$labels/a11y-blocked" > /dev/null 2>&1 || true
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .draft)" = "true" ]; then
+            echo "PR is a draft; needs-review waits for ready_for_review."
+            exit 0
+          fi
+          gh api "$labels" -f 'labels[]=needs-review' > /dev/null
+          # Labels set with github.token can't trigger other workflows, so
+          # the review routine is pinged directly, as claude.yml does.
+          [ -n "$WEBHOOK_URL" ] || exit 0
+          curl -fsS -X POST "$WEBHOOK_URL" \
+            -H "Authorization: $WEBHOOK_AUTH" \
+            -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+
+      - name: Fail on new blockers
+        run: |
+          blocking=$(jq .blocking a11y-report/summary.json)
+          if [ "$blocking" -gt 0 ]; then
+            echo "::error::$blocking new accessibility issue(s) block merge. See the report comment."
+            exit 1
+          fi
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a11y-report
+          path: a11y-report/
+          retention-days: 14
