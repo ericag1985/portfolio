@@ -73,9 +73,11 @@ the PR description. Scope changes need Erica's OK.
    passed (on a UI PR, that includes a clean A11y report),
    `ready-when-green.yml` marks the PR ready, removes `ready-when-green`, adds
    `needs-review`, and pings Grok. If anything fails, the PR stays as it is
-   until the next round. It checks when CI or A11y finishes, when the label
-   is added, and when a runner Claude run ends, so it doesn't matter whether
-   the checks or the label come last.
+   until the next round. It checks when CI or A11y finishes and when the
+   label is added, so it doesn't matter whether the checks or the label come
+   last. After a runner Claude round, `claude.yml` waits for the checks
+   itself (up to 25 minutes), because GitHub starts no `workflow_run` for
+   runs on the runner's own pushes.
 
    A person who marks a PR ready by hand gets the same hand-off: on a UI PR
    from the A11y workflow's `Hand off` job (below), and on any other PR from

@@ -14,6 +14,13 @@ labels last, and CI can finish first. A `labeled` trigger alone doesn't
 cover that, because `claude.yml` labels with `github.token`, and events made
 with it start no workflows.
 
+Worse, on the runner `workflow_run` never fires at all. GitHub starts no
+`workflow_run` for the CI and A11y runs on the runner's own pushes (actor
+`github-actions[bot]`). Every CI run from `ericag1985` got a `Ready when
+green` run within seconds. The two from `github-actions[bot]` (#34 on
+Dec 1, and #41's round-1 fix at 15:59:53 on Dec 2) got none. So after a
+runner round, nothing hands the PR off, whatever the order.
+
 Also: a person marking a PR ready hands it off through the A11y workflow's
 `Hand off` job, but that workflow only runs for UI changes. A PR without
 them, marked ready by hand, never gets `needs-review`.
@@ -48,18 +55,24 @@ Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, optional `WEBHOOK_URL` and
   ping.
 - Marking ready, the error comment when that fails, `needs-review`, and the
   ping work as today.
+- `WAIT_SECONDS` (default 0): while checks are missing or still running,
+  it re-reads the PR and its checks every `POLL_SECONDS` (default 20) until
+  they've all finished or the time runs out, instead of leaving it to the
+  next `workflow_run`. A failed check, a missing label (another run handed
+  off), or a fork stops it at once. When time runs out it leaves the label
+  as it is.
 
 ### Callers
 
 Each one checks out only the default branch's copy of the script and runs
 no PR code.
 
-| Caller                                                          | When                                                    |
-| --------------------------------------------------------------- | ------------------------------------------------------- |
-| `ready-when-green.yml`, `workflow_run`                          | CI or A11y finishes (as today)                          |
-| `ready-when-green.yml`, `pull_request_target: labeled`          | `ready-when-green` added by a person or a local session |
-| `ready-when-green.yml`, `pull_request_target: ready_for_review` | A person marks a PR ready (`marked-ready`)              |
-| `claude.yml`, new `Ready when green` job after the Claude job   | Claude's run ends                                       |
+| Caller                                                          | When                                                     |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| `ready-when-green.yml`, `workflow_run`                          | CI or A11y finishes (as today)                           |
+| `ready-when-green.yml`, `pull_request_target: labeled`          | `ready-when-green` added by a person or a local session  |
+| `ready-when-green.yml`, `pull_request_target: ready_for_review` | A person marks a PR ready (`marked-ready`)               |
+| `claude.yml`, new `Ready when green` job after the Claude job   | Claude's run ends; waits up to 25 minutes for the checks |
 
 All share the concurrency group `ready-when-green-<pr>`.
 
@@ -82,6 +95,12 @@ All share the concurrency group `ready-when-green-<pr>`.
       one.
 - [ ] `npm run format`, `npm run lint`, and `npm run test:unit` pass, and
       the workflow YAML parses.
+- [ ] Unit tests for waiting: running checks that then pass hand off; a
+      head with no checks that then gets them hands off; a check failing
+      while waiting stops at once; the label going while waiting stops; and
+      running out of time leaves the label.
+- [ ] After merging: the next runner round (`@claude` on a PR) is handed
+      off without anyone touching it, once its checks pass.
 - [ ] After merging: on a PR whose CI is already green, adding
       `ready-when-green` marks it ready with `needs-review`. (PR #38, which
       is stuck that way, is the test.) This can't run before merging:
@@ -98,3 +117,6 @@ All share the concurrency group `ready-when-green-<pr>`.
 ## Decisions
 
 - Erica: fix both the late label and the non-UI ready gap.
+- Erica: after round 1 showed that runner pushes get no `workflow_run`,
+  make whatever changes it takes for runner rounds to hand off. This adds
+  `WAIT_SECONDS` and has `claude.yml`'s job wait.

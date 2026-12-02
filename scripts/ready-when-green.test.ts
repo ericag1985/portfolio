@@ -2,6 +2,8 @@
  * Runs scripts/ready-when-green.sh against a fake `gh` and `curl` on PATH.
  * The fakes answer reads from fixture files and log every call, so each test
  * checks exactly which writes (labels, ready, ping, comment) happened.
+ * `pr.<n>.json` and `checks.<n>.json`, when present, answer the nth read, so
+ * a test can show checks finishing while the script waits.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,6 +22,11 @@ if [ "$1" = pr ] && [ "$2" = ready ]; then
   [ -f "$FAKE/ready-fails" ] && { echo "GraphQL: not allowed" >&2; exit 1; }
   exit 0
 fi
+nth() {
+  local n=$(( $(cat "$FAKE/$1.count" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$FAKE/$1.count"
+  if [ -f "$FAKE/$1.$n.json" ]; then cat "$FAKE/$1.$n.json"; else cat "$FAKE/$1.json"; fi
+}
 jq_expr=""; method=GET; path=""
 shift
 while [ $# -gt 0 ]; do
@@ -34,8 +41,8 @@ case "$method $path" in
   "DELETE "*) [ -f "$FAKE/delete-fails" ] && exit 1; exit 0 ;;
   "GET repos/${repo}/pulls/"*"/files"*"page=1") out=$(cat "$FAKE/files.json") ;;
   "GET repos/${repo}/pulls/"*"/files"*) out='[]' ;;
-  "GET repos/${repo}/pulls/"*) out=$(cat "$FAKE/pr.json") ;;
-  "GET repos/${repo}/commits/"*) out=$(cat "$FAKE/checks.json") ;;
+  "GET repos/${repo}/pulls/"*) out=$(nth pr) ;;
+  "GET repos/${repo}/commits/"*) out=$(nth checks) ;;
   *) cat > /dev/null; exit 0 ;;
 esac
 if [ -n "$jq_expr" ]; then jq -r "$jq_expr" <<<"$out"; else echo "$out"; fi
@@ -53,6 +60,11 @@ type Setup = {
   runSha?: string;
   deleteFails?: boolean;
   readyFails?: boolean;
+  /** Checks for the 1st, 2nd, … read; later reads get `checks`. */
+  checksSequence?: Check[][];
+  /** Labels for the 1st, 2nd, … read of the PR; later reads get `labels`. */
+  labelsSequence?: string[][];
+  waitSeconds?: number;
 };
 
 const green = (name: string): Check => ({
@@ -63,22 +75,29 @@ const green = (name: string): Check => ({
 
 function run(setup: Setup) {
   const fake = mkdtempSync(join(tmpdir(), 'ready-when-green-'));
-  writeFileSync(
-    join(fake, 'pr.json'),
+  const prJson = (labels: string[]) =>
     JSON.stringify({
       draft: setup.draft ?? true,
       head: {
         sha: head,
         repo: { full_name: setup.fork ? 'someone/fork' : repo },
       },
-      labels: (setup.labels ?? ['ready-when-green']).map((name) => ({ name })),
-    }),
+      labels: labels.map((name) => ({ name })),
+    });
+  writeFileSync(
+    join(fake, 'pr.json'),
+    prJson(setup.labels ?? ['ready-when-green']),
   );
+  setup.labelsSequence?.forEach((labels, index) =>
+    writeFileSync(join(fake, `pr.${index + 1}.json`), prJson(labels)),
+  );
+  const checksJson = (check_runs: Check[]) => JSON.stringify({ check_runs });
   writeFileSync(
     join(fake, 'checks.json'),
-    JSON.stringify({
-      check_runs: setup.checks ?? [green('Lint'), green('Unit tests')],
-    }),
+    checksJson(setup.checks ?? [green('Lint'), green('Unit tests')]),
+  );
+  setup.checksSequence?.forEach((checks, index) =>
+    writeFileSync(join(fake, `checks.${index + 1}.json`), checksJson(checks)),
   );
   writeFileSync(
     join(fake, 'files.json'),
@@ -107,6 +126,8 @@ function run(setup: Setup) {
       WEBHOOK_AUTH: 'secret',
       MODE: setup.mode ?? 'label',
       RUN_SHA: setup.runSha ?? '',
+      WAIT_SECONDS: String(setup.waitSeconds ?? 0),
+      POLL_SECONDS: '0',
     },
   });
   const calls = readFileSync(join(fake, 'calls'), 'utf8')
@@ -120,7 +141,15 @@ function run(setup: Setup) {
       call.includes('labels[]=') ||
       call.includes('/comments'),
   );
-  return { status: result.status, out: result.stdout + result.stderr, writes };
+  const checkReads = calls.filter((call) =>
+    call.includes('/check-runs'),
+  ).length;
+  return {
+    status: result.status,
+    out: result.stdout + result.stderr,
+    writes,
+    checkReads,
+  };
 }
 
 const handOff = [
@@ -223,6 +252,61 @@ describe('ready-when-green.sh, label mode', () => {
   it('does nothing on a fork PR', () => {
     const { out, writes } = run({ fork: true });
     expect(out).toContain('from a fork');
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('ready-when-green.sh, waiting (claude.yml)', () => {
+  const running: Check = {
+    name: 'CI',
+    status: 'in_progress',
+    conclusion: null,
+  };
+
+  it('waits for running checks to pass, then hands off', () => {
+    const { writes, checkReads } = run({
+      waitSeconds: 60,
+      checksSequence: [[running], [green('Lint'), running]],
+    });
+    expect(checkReads).toBe(3);
+    expect(writes).toEqual(handOff);
+  });
+
+  it('waits through a head with no checks yet', () => {
+    const { writes, checkReads } = run({
+      waitSeconds: 60,
+      checksSequence: [[], [running]],
+    });
+    expect(checkReads).toBe(3);
+    expect(writes).toEqual(handOff);
+  });
+
+  it('stops at once when a check fails while waiting', () => {
+    const { out, writes, checkReads } = run({
+      waitSeconds: 60,
+      checksSequence: [[running]],
+      checks: [{ name: 'CI', status: 'completed', conclusion: 'failure' }],
+    });
+    expect(checkReads).toBe(2);
+    expect(out).toContain('Not green (CI)');
+    expect(writes).toEqual([]);
+  });
+
+  it('stops when the label goes while waiting (handed off elsewhere)', () => {
+    const { out, writes } = run({
+      waitSeconds: 60,
+      labelsSequence: [['ready-when-green']],
+      labels: ['needs-review'],
+      checksSequence: [[running]],
+    });
+    expect(out).toContain('No ready-when-green label');
+    expect(writes).toEqual([]);
+  });
+
+  it('gives up after WAIT_SECONDS and leaves the label', () => {
+    const { status, out, writes } = run({ waitSeconds: 1, checks: [running] });
+    expect(status).toBe(0);
+    expect(out).toContain('Waiting: the last check to finish');
     expect(writes).toEqual([]);
   });
 });
