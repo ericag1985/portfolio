@@ -73,7 +73,13 @@ the PR description. Scope changes need Erica's OK.
    passed (on a UI PR, that includes a clean A11y report),
    `ready-when-green.yml` marks the PR ready, removes `ready-when-green`, adds
    `needs-review`, and pings Grok. If anything fails, the PR stays as it is
-   until the next round.
+   until the next round. It checks when CI or A11y finishes, when the label
+   is added, and when a runner Claude run ends, so it doesn't matter whether
+   the checks or the label come last.
+
+   A person who marks a PR ready by hand gets the same hand-off: on a UI PR
+   from the A11y workflow's `Hand off` job (below), and on any other PR from
+   `ready-when-green.yml` once every check has passed.
 
 Claude can't attach screenshots from the runner, so specs shouldn't require
 them. Erica checks visuals in Storybook herself.

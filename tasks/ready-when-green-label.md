@@ -82,13 +82,15 @@ All share the concurrency group `ready-when-green-<pr>`.
       one.
 - [ ] `npm run format`, `npm run lint`, and `npm run test:unit` pass, and
       the workflow YAML parses.
-- [ ] Live on this PR: once CI has gone green, adding `ready-when-green`
-      marks it ready with `needs-review`.
+- [ ] After merging: on a PR whose CI is already green, adding
+      `ready-when-green` marks it ready with `needs-review`. (PR #38, which
+      is stuck that way, is the test.) This can't run before merging:
+      `pull_request_target` runs `main`'s copy of the workflow.
 
 ## Out of scope
 
-- Live tests of the `claude.yml` job and of `ready_for_review`: both only
-  run from `main`'s copy, so they can only be tested after merging.
+- Live tests of the `claude.yml` job and of `ready_for_review` before
+  merging: both only run from `main`'s copy.
 - The A11y `Hand off` job.
 - The slow Playwright install in `claude.yml` (#38 fixes it for CI and
   A11y).
