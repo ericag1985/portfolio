@@ -76,6 +76,14 @@ const green = (name: string): Check => ({
   conclusion: 'success',
 });
 const running: Check = { name: 'CI', status: 'in_progress', conclusion: null };
+/** CI's jobs, which ready-when-green.sh requires to have run. */
+const ciGreen: Check[] = [
+  'Lint',
+  'Unit tests',
+  'Build site',
+  'Build Storybook',
+  'Storybook tests',
+].map((name) => green(name));
 
 function sweep(items: Item[]) {
   const fake = mkdtempSync(join(tmpdir(), 'ready-when-green-sweep-'));
@@ -105,7 +113,7 @@ function sweep(items: Item[]) {
     writeFileSync(
       join(fake, `checks-${sha}.json`),
       JSON.stringify({
-        check_runs: item.checks ?? [green('Lint'), green('Unit tests')],
+        check_runs: item.checks ?? ciGreen,
       }),
     );
     if (item.fails) writeFileSync(join(fake, `pr-${item.number}.fails`), '');
@@ -194,7 +202,7 @@ describe('ready-when-green-sweep.sh', () => {
 
   it('hands off a green PR and leaves a pending one alone', () => {
     const { status, summary, writes } = sweep([
-      { number: 1, checks: [green('Lint'), running] },
+      { number: 1, checks: [...ciGreen, running] },
       { number: 2 },
     ]);
     expect(status).toBe(0);
@@ -203,6 +211,24 @@ describe('ready-when-green-sweep.sh', () => {
       'PR #2: handed off to review.',
     ]);
     expect(writes).toEqual(handOff(2));
+  });
+
+  it('leaves a PR whose CI never ran alone', () => {
+    const { summary, writes } = sweep([{ number: 1, checks: [] }]);
+    expect(summary).toEqual([
+      'PR #1: left as it is: No checks on the head yet; the first check to finish will run this again.',
+    ]);
+    expect(writes).toEqual([]);
+  });
+
+  it('leaves a PR with a required check missing alone', () => {
+    const { summary, writes } = sweep([
+      { number: 1, checks: ciGreen.slice(1) },
+    ]);
+    expect(summary).toEqual([
+      'PR #1: left as it is: Waiting for Lint to run; the next check to finish will run this again.',
+    ]);
+    expect(writes).toEqual([]);
   });
 
   it('leaves a PR with a failed check alone', () => {

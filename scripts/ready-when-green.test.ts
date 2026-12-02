@@ -73,6 +73,15 @@ const green = (name: string): Check => ({
   conclusion: 'success',
 });
 
+/** CI's jobs, which ready-when-green.sh requires to have run. */
+const ciGreen: Check[] = [
+  'Lint',
+  'Unit tests',
+  'Build site',
+  'Build Storybook',
+  'Storybook tests',
+].map((name) => green(name));
+
 function run(setup: Setup) {
   const fake = mkdtempSync(join(tmpdir(), 'ready-when-green-'));
   const prJson = (labels: string[]) =>
@@ -92,10 +101,7 @@ function run(setup: Setup) {
     writeFileSync(join(fake, `pr.${index + 1}.json`), prJson(labels)),
   );
   const checksJson = (check_runs: Check[]) => JSON.stringify({ check_runs });
-  writeFileSync(
-    join(fake, 'checks.json'),
-    checksJson(setup.checks ?? [green('Lint'), green('Unit tests')]),
-  );
+  writeFileSync(join(fake, 'checks.json'), checksJson(setup.checks ?? ciGreen));
   setup.checksSequence?.forEach((checks, index) =>
     writeFileSync(join(fake, `checks.${index + 1}.json`), checksJson(checks)),
   );
@@ -215,7 +221,7 @@ describe('ready-when-green.sh, label mode', () => {
     const running = { status: 'queued', conclusion: null };
     const { writes } = run({
       checks: [
-        green('Lint'),
+        ...ciGreen,
         { name: 'Ready when green', ...running },
         { name: 'Ping reviewer', ...running },
       ],
@@ -256,6 +262,55 @@ describe('ready-when-green.sh, label mode', () => {
   });
 });
 
+describe('ready-when-green.sh, required checks', () => {
+  const skipped = (name: string): Check => ({
+    name,
+    status: 'completed',
+    conclusion: 'skipped',
+  });
+
+  it("doesn't count a head with only skipped checks as green", () => {
+    const { out, writes } = run({ checks: [skipped('Sweep')] });
+    expect(out).toContain('No checks on the head yet');
+    expect(writes).toEqual([]);
+  });
+
+  it('waits for a CI job that never ran, and names it', () => {
+    const { out, writes } = run({
+      checks: ciGreen.filter((check) => check.name !== 'Build site'),
+    });
+    expect(out).toContain('Waiting for Build site to run');
+    expect(writes).toEqual([]);
+  });
+
+  it('waits for the A11y report on a UI PR', () => {
+    const { out, writes } = run({ files: ['src/App.tsx'] });
+    expect(out).toContain('Waiting for A11y report to run');
+    expect(writes).toEqual([]);
+  });
+
+  it("doesn't count a skipped A11y report as its run", () => {
+    const { out, writes } = run({
+      files: ['src/App.tsx'],
+      checks: [...ciGreen, skipped('A11y report')],
+    });
+    expect(out).toContain('Waiting for A11y report to run');
+    expect(writes).toEqual([]);
+  });
+
+  it('hands off a UI PR once its A11y report passed', () => {
+    const { writes } = run({
+      files: ['src/App.tsx'],
+      checks: [...ciGreen, skipped('A11y report'), green('A11y report')],
+    });
+    expect(writes).toEqual(handOff);
+  });
+
+  it("doesn't require the A11y report on a PR that doesn't change UI", () => {
+    expect(run({}).writes).toEqual(handOff);
+  });
+});
+
 describe('ready-when-green.sh, waiting (claude.yml)', () => {
   const running: Check = {
     name: 'CI',
@@ -266,7 +321,7 @@ describe('ready-when-green.sh, waiting (claude.yml)', () => {
   it('waits for running checks to pass, then hands off', () => {
     const { writes, checkReads } = run({
       waitSeconds: 60,
-      checksSequence: [[running], [green('Lint'), running]],
+      checksSequence: [[running], [...ciGreen, running]],
     });
     expect(checkReads).toBe(3);
     expect(writes).toEqual(handOff);
@@ -304,7 +359,10 @@ describe('ready-when-green.sh, waiting (claude.yml)', () => {
   });
 
   it('gives up after WAIT_SECONDS and leaves the label', () => {
-    const { status, out, writes } = run({ waitSeconds: 1, checks: [running] });
+    const { status, out, writes } = run({
+      waitSeconds: 1,
+      checks: [...ciGreen, running],
+    });
     expect(status).toBe(0);
     expect(out).toContain('Waiting: the last check to finish');
     expect(writes).toEqual([]);
