@@ -1,0 +1,41 @@
+name: Ready probe
+
+# Temporary, on demo/ready-probe only: checks which github.token permissions
+# markPullRequestReadyForReview needs. Never merged. See PR #35.
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  control:
+    name: Control (contents read)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - run: |
+          echo "Draft before: $(gh api repos/$GITHUB_REPOSITORY/pulls/$PR --jq .draft)"
+          gh pr ready "$PR" --repo "$GITHUB_REPOSITORY"
+
+  fixed:
+    name: Fixed (contents write)
+    needs: control
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - run: |
+          echo "Draft before: $(gh api repos/$GITHUB_REPOSITORY/pulls/$PR --jq .draft)"
+          gh pr ready "$PR" --repo "$GITHUB_REPOSITORY"
+          echo "Draft after ready: $(gh api repos/$GITHUB_REPOSITORY/pulls/$PR --jq .draft)"
+          gh pr ready --undo "$PR" --repo "$GITHUB_REPOSITORY"
+          echo "Draft after undo: $(gh api repos/$GITHUB_REPOSITORY/pulls/$PR --jq .draft)"
