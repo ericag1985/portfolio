@@ -35,7 +35,7 @@ export const Blockers: Story = {
         Last updated three days ago
       </p>
       <input type="text" placeholder="Email" />
-      <div aria-hidden="true">
+      <div>
         <button type="button">Hidden but focusable</button>
       </div>
     </div>
