@@ -75,7 +75,8 @@ the PR description. Scope changes need Erica's OK.
    `needs-review`, and pings Grok. If anything fails, the PR stays as it is
    until the next round. It checks when CI or A11y finishes and when the
    label is added, so it doesn't matter whether the checks or the label come
-   last. After a runner Claude round, `claude.yml` waits for the checks
+   last. If GitHub drops or delays that event, a sweep every 15 minutes
+   hands off any open PR with the label whose checks have all passed. After a runner Claude round, `claude.yml` waits for the checks
    itself (up to 25 minutes), so the hand-off doesn't depend on a
    `workflow_run` arriving after the runner's push.
 
