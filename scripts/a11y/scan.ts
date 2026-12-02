@@ -222,6 +222,10 @@ async function a11yTestOff(page: Page): Promise<boolean> {
  * scan sees a story mid-interaction, and its axe run can collide with the
  * one Storybook's a11y addon starts at the end of each render ("Axe is
  * already running").
+ *
+ * This reads Storybook's internal `__STORYBOOK_PREVIEW__.currentRender.phase`,
+ * which is not a public API. Recheck it on every Storybook upgrade: if it is
+ * renamed, every story waits out the 15 s timeout and the scan fails (loudly).
  */
 async function storyRendered(page: Page) {
   await page.waitForFunction(
