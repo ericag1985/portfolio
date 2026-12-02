@@ -1,0 +1,98 @@
+# Hand off however the PR becomes green and labeled
+
+## Goal
+
+A PR with `ready-when-green` is handed to review once every check on its
+head commit has passed, whichever came last: the checks or the label. Today
+`ready-when-green.yml` only looks when CI or A11y finishes, so a label added
+after the last check finished is never acted on. PR #38 got stuck this
+way: CI went green at 15:28:22, the workflow logged "No ready-when-green
+label; nothing to do." at 15:28:27, and the label came at 15:32:57.
+
+It can happen on the runner too: Claude pushes, writes the description, and
+labels last, and CI can finish first. A `labeled` trigger alone doesn't
+cover that, because `claude.yml` labels with `github.token`, and events made
+with it start no workflows.
+
+Also: a person marking a PR ready hands it off through the A11y workflow's
+`Hand off` job, but that workflow only runs for UI changes. A PR without
+them, marked ready by hand, never gets `needs-review`.
+
+## Inputs
+
+- `.github/workflows/ready-when-green.yml` (logic and permissions as of
+  #35)
+- `.github/workflows/claude.yml`
+- `.github/workflows/review-ping.yml` (its job also runs on `labeled`)
+- The A11y workflow's `paths` filter, `src/**` and `.storybook/**`
+
+## API
+
+### `scripts/ready-when-green.sh <pr>`
+
+The hand-off logic, moved out of the workflow, unchanged except as noted.
+Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, optional `WEBHOOK_URL` and
+`WEBHOOK_AUTH`, optional `RUN_SHA`, and `MODE`.
+
+- `MODE=label` (default): needs `ready-when-green`. If `RUN_SHA` is set and
+  isn't the head, it waits for that run, as today.
+- `MODE=marked-ready`: a person marked the PR ready. If the PR touches
+  `src/` or `.storybook/`, it stops: the A11y `Hand off` job owns that.
+  Otherwise it acts as if the label were there. If the checks aren't green
+  yet, it adds `ready-when-green`, so the next CI run finishes the hand-off.
+- Fork PRs: it does nothing.
+- Checks it leaves out: its own (`Ready when green`) and `Ping reviewer`,
+  which runs on every `labeled` event and could still be queued.
+- Removing `ready-when-green` claims the hand-off. If that fails because the
+  label is already gone, another run is handing off, so it stops. No double
+  ping.
+- Marking ready, the error comment when that fails, `needs-review`, and the
+  ping work as today.
+
+### Callers
+
+Each one checks out only the default branch's copy of the script and runs
+no PR code.
+
+| Caller                                                          | When                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------- |
+| `ready-when-green.yml`, `workflow_run`                          | CI or A11y finishes (as today)                          |
+| `ready-when-green.yml`, `pull_request_target: labeled`          | `ready-when-green` added by a person or a local session |
+| `ready-when-green.yml`, `pull_request_target: ready_for_review` | A person marks a PR ready (`marked-ready`)              |
+| `claude.yml`, new `Ready when green` job after the Claude job   | Claude's run ends                                       |
+
+All share the concurrency group `ready-when-green-<pr>`.
+
+## Files touched
+
+- `tasks/ready-when-green-label.md`
+- `scripts/ready-when-green.sh` (new)
+- `scripts/ready-when-green.test.ts` (new)
+- `.github/workflows/ready-when-green.yml`
+- `.github/workflows/claude.yml`
+- `AGENTS.md` (Build step 3 and the A11y hand-off paragraph)
+
+## Acceptance criteria
+
+- [ ] Unit tests run the script against a fake `gh` and cover: no label;
+      green, which hands off once; checks still running; a check failing; a
+      stale `RUN_SHA`; the label already claimed; `Ping reviewer` still
+      queued; `needs-review` already there; `gh pr ready` failing; a fork;
+      and `marked-ready` on a UI PR, on a green non-UI PR, and on a pending
+      one.
+- [ ] `npm run format`, `npm run lint`, and `npm run test:unit` pass, and
+      the workflow YAML parses.
+- [ ] Live on this PR: once CI has gone green, adding `ready-when-green`
+      marks it ready with `needs-review`.
+
+## Out of scope
+
+- Live tests of the `claude.yml` job and of `ready_for_review`: both only
+  run from `main`'s copy, so they can only be tested after merging.
+- The A11y `Hand off` job.
+- The slow Playwright install in `claude.yml` (#38 fixes it for CI and
+  A11y).
+
+## Decisions
+
+- Erica: fix both the late label and the non-UI ready gap.
