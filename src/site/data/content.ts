@@ -62,13 +62,13 @@ export const a11yCheckerExamples: DemoLink[] = [
     title: 'Pull request with planted issues',
     description:
       'Eight planted problems: what blocks, what should be fixed, and what needs a human look, plus a fix round and the fix log.',
-    href: 'https://github.com/ericag1985/portfolio/pull/32',
+    href: 'https://github.com/ericag1985/portfolio/pull/45',
   },
   {
     title: 'Pull request that passes',
     description:
       'The same content done right, and the all-clear report it gets.',
-    href: 'https://github.com/ericag1985/portfolio/pull/33',
+    href: 'https://github.com/ericag1985/portfolio/pull/46',
   },
 ];
 
