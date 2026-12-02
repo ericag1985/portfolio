@@ -1,0 +1,25 @@
+name: A11y base scan cache key
+description: >-
+  The cache key for an A11y base scan: a hash of the scanner and the
+  lockfile, plus the scanned commit. a11y.yml restores with it and
+  a11y-base.yml saves with it, so it lives only here. A change to the
+  scanner or the axe or Playwright version gets a new key.
+
+inputs:
+  sha:
+    description: The commit that was, or will be, scanned.
+    required: true
+
+outputs:
+  key:
+    description: The cache key.
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        SHA: ${{ inputs.sha }}
+      run: echo "key=a11y-base-${{ hashFiles('scripts/a11y/scan.ts', 'scripts/a11y/findings.ts', 'scripts/a11y/types.ts', 'package-lock.json') }}-$SHA" >> "$GITHUB_OUTPUT"
