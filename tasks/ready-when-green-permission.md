@@ -41,7 +41,7 @@ Options:
 `ready-when-green.yml`, from the point where every check has passed:
 
 - `permissions` becomes `contents: write, checks: read, pull-requests: write,
-  issues: write`, with a comment saying why `contents: write` is there.
+issues: write`, with a comment saying why `contents: write` is there.
 - If the PR is a draft, it runs `gh pr ready`. **If that fails, the job
   doesn't stop:**
   - It records the failure and logs `::error::` with gh's message.
