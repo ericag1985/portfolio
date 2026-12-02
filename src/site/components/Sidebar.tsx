@@ -18,7 +18,7 @@ import { ExternalLink } from './ExternalLink';
 export const navItems: { id: SectionId; label: string }[] = [
   { id: 'about', label: 'About' },
   { id: 'experience', label: 'Experience' },
-  { id: 'component-lab', label: 'Component lab' },
+  { id: 'work-demos', label: 'Work demos' },
 ];
 
 type SidebarProps = {

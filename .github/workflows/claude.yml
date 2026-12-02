@@ -56,3 +56,45 @@ jobs:
             --max-turns 60
             --append-system-prompt "Before you push, run npm run format and then npm run lint, and fix anything lint reports. Before you finish, always end the round as AGENTS.md Build step 3 says, even if something is unfinished: update the PR description (tick met criteria, add a Verification section, list anything not done under Not done), then run gh pr edit --add-label ready-when-green. Never run gh pr ready and never add needs-review: the ready-when-green workflow marks the PR ready and hands it to review once every check is green. This applies to build rounds, review fixes, and a11y fix requests alike. Unfinished items go in the description; they never stop these steps."
             --allowedTools "Bash(npm ci),Bash(npm run:*),Bash(npm test),Bash(gh pr view:*),Bash(gh pr edit:*)"
+
+  # Hands the PR off once Claude is done and every check has passed. Claude's
+  # label starts no workflows, so after a runner round the only other path is
+  # a workflow_run when CI or A11y finishes, which can be late or missing
+  # (it was during a GitHub incident on Dec 2, and #34's never came). This
+  # job waits for the checks itself. It's a separate job so it runs main's
+  # copy of the script, not anything Claude checked out.
+  ready:
+    name: Ready when green
+    needs: claude
+    if: >-
+      always() && needs.claude.result != 'skipped' &&
+      (github.event.issue.pull_request || github.event.pull_request)
+    runs-on: ubuntu-latest
+    # Longer than WAIT_SECONDS, so the script gives up before the job does.
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: write
+      issues: write
+    # Shared with ready-when-green.yml.
+    concurrency:
+      group: ready-when-green-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.issue.number || github.event.pull_request.number }}
+      # Enough for CI and an A11y report with the agent.
+      WAIT_SECONDS: 1500
+      WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
+      WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
+    steps:
+      - name: Checkout the default branch's script
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/ready-when-green.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Mark ready and hand off if every check passed
+        run: bash scripts/ready-when-green.sh "$PR"
