@@ -23,10 +23,12 @@ handoff="$(dirname "$0")/ready-when-green.sh"
 prs=()
 page=1
 while :; do
-  numbers=$(gh api "repos/$repo/issues?state=open&labels=ready-when-green&per_page=100&page=$page" \
-    --jq '.[] | select(.pull_request) | .number')
-  [ -n "$numbers" ] || break
-  while read -r n; do prs+=("$n"); done <<<"$numbers"
+  # Stop on an empty page, not on one with only issues, so later pages of
+  # PRs aren't hidden.
+  items=$(gh api "repos/$repo/issues?state=open&labels=ready-when-green&per_page=100&page=$page" \
+    --jq '.[] | if .pull_request then .number else "issue" end')
+  [ -n "$items" ] || break
+  while read -r n; do [ "$n" = issue ] || prs+=("$n"); done <<<"$items"
   page=$((page + 1))
 done
 

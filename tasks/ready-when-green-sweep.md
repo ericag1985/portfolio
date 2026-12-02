@@ -69,7 +69,7 @@ an event run.
 ## Decisions
 
 - Erica: approved as drafted, with a 15-minute interval.
-- Known and accepted: GitHub keeps only one pending run per concurrency
-  group, so a sweep can replace a pending event run for the same PR, or the
-  other way round. Harmless: the run that goes re-reads the current state
-  and does the same work.
+- Known and accepted: the sweep has its own concurrency group
+  (`ready-when-green-sweep`), so it doesn't share a pending slot with the
+  per-PR event runs. A sweep and an event run can both work on the same PR;
+  the label claim in `ready-when-green.sh` makes sure only one hands it off.
