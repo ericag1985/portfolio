@@ -45,6 +45,13 @@ touches_ui() {
   done
 }
 
+# Checks that must have run, not been skipped, before a PR is green: CI's
+# jobs, plus the A11y report on a PR that changes UI. A run GitHub holds for
+# approval never shows up, so without this the head could look green with
+# nothing checked. A renamed job makes hand-offs wait until this list is
+# updated: it fails safe. See tasks/no-false-green.md.
+required_ci=("Lint" "Unit tests" "Build site" "Build Storybook" "Storybook tests")
+
 has_label() { case " $labels " in *" $1 "*) return 0 ;; esac; return 1; }
 
 # Not green yet. A PR marked ready by hand gets the label, so the next CI or
@@ -89,29 +96,42 @@ while :; do
     exit 0
   fi
 
+  if [ "$head" != "${required_for:-}" ]; then
+    required=("${required_ci[@]}")
+    if touches_ui; then required+=("A11y report"); fi
+    required_for=$head
+  fi
+
   # Every check on the head commit except this hand-off's own, and Review
   # ping's, which runs on every label added and may not have finished yet.
+  # A skipped check doesn't fail the PR, but it hasn't checked anything, so
+  # it doesn't count as run.
   checks=$(gh api "repos/$repo/commits/$head/check-runs?per_page=100" \
     --jq '[.check_runs[] | select(.name != "Ready when green" and .name != "Ping reviewer")]')
-  total=$(jq length <<<"$checks")
-  pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$checks")
-  failed=$(jq -r '[.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) | .name] | join(", ")' <<<"$checks")
-  echo "Checks on $head: $total total, $pending still running."
+  ran=$(jq '[.[] | select(.conclusion != "skipped")]' <<<"$checks")
+  pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$ran")
+  failed=$(jq -r '[.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) | .name] | join(", ")' <<<"$ran")
+  missing=$(jq -r --args '[$ARGS.positional[] as $name | select([.[].name] | index($name) | not) | $name] | join(", ")' \
+    "${required[@]}" <<<"$ran")
+  echo "Checks on $head: $(jq length <<<"$ran") run, $pending still running.${missing:+ Not run yet: $missing.}"
 
   if [ -n "$failed" ]; then
     not_yet "Not green ($failed); the PR stays as it is."
   fi
-  # No checks yet means CI hasn't registered its runs (a push just happened):
-  # nothing has been checked, so that isn't green either.
-  if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
+  if [ -z "$missing" ] && [ "$pending" -eq 0 ]; then
     break
   fi
   if [ "$(date +%s)" -lt "$deadline" ]; then
     sleep "$POLL_SECONDS"
     continue
   fi
-  if [ "$total" -eq 0 ]; then
+  # A push just happened and CI hasn't registered its runs, or GitHub is
+  # holding them for approval: nothing has been checked.
+  if [ "$(jq length <<<"$ran")" -eq 0 ]; then
     not_yet "No checks on the head yet; the first check to finish will run this again."
+  fi
+  if [ -n "$missing" ]; then
+    not_yet "Waiting for $missing to run; the next check to finish will run this again."
   fi
   not_yet "Waiting: the last check to finish will run this again."
 done

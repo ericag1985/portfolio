@@ -39,7 +39,7 @@ fi
 
 # ready-when-green.sh says why it left a PR alone; anything else that exits
 # 0 handed it off.
-left_alone='No ready-when-green label|from a fork|Not green|No checks on the head yet|Waiting:|already gone'
+left_alone='No ready-when-green label|from a fork|Not green|No checks on the head yet|Waiting|already gone'
 
 failures=0
 for pr in "${prs[@]}"; do

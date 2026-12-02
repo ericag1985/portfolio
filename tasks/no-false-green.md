@@ -44,6 +44,8 @@ only on its schedule and by hand, so it leaves no check on PR commits.
 - `tasks/no-false-green.md`
 - `scripts/ready-when-green.sh`
 - `scripts/ready-when-green.test.ts`
+- `scripts/ready-when-green-sweep.sh` (it matches the script's "waiting"
+  messages to report what happened)
 - `scripts/ready-when-green-sweep.test.ts`
 - `.github/workflows/ready-when-green.yml`
 - `.github/workflows/ready-when-green-sweep.yml` (new)

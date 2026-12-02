@@ -1,0 +1,52 @@
+name: Ready when green sweep
+
+# The safety net for ready-when-green.yml, for when GitHub drops or delays
+# the events that should have handed a PR off. Its own workflow, so it
+# leaves no skipped check on PR commits: ready-when-green.yml runs for every
+# label added, and a skipped Sweep there once counted as a passing check.
+# See #43 and tasks/no-false-green.md.
+on:
+  # Off the top of the hour, when scheduled runs are delayed most.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+# As ready-when-green.yml: marking ready needs contents: write. It runs only
+# the default branch's scripts.
+permissions:
+  contents: write
+  checks: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  # Runs ready-when-green.sh on every open PR labeled `ready-when-green`, so
+  # one whose checks all passed still goes to review when the event that
+  # should have handed it off never arrived. It can race an event run for the
+  # same PR: removing the label claims the hand-off, so only one pings. See
+  # #43.
+  sweep:
+    name: Sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ready-when-green-sweep
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
+      WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
+    steps:
+      # A scheduled run's payload may not name the default branch.
+      - name: Checkout the default branch's scripts
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch || 'main' }}
+          sparse-checkout: |
+            scripts/ready-when-green.sh
+            scripts/ready-when-green-sweep.sh
+            scripts/ping-review.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Hand off every labeled PR whose checks all passed
+        run: bash scripts/ready-when-green-sweep.sh

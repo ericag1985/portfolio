@@ -6,7 +6,8 @@ name: Ready when green
 # A11y finishes and when the label is added, so the order doesn't matter.
 # claude.yml also runs it when Claude's run ends, since labels it adds start
 # no workflows. A person marking a non-UI PR ready gets the same hand-off.
-# Every 15 minutes, the Sweep job catches any labeled PR an event missed.
+# Every 15 minutes, ready-when-green-sweep.yml catches any labeled PR an
+# event missed.
 # The logic is in scripts/ready-when-green.sh. See #31, #41, and AGENTS.md.
 on:
   workflow_run:
@@ -16,11 +17,6 @@ on:
   # copy of this file, so no PR can change what runs with this token.
   pull_request_target:
     types: [labeled, ready_for_review]
-  # The Sweep job's safety net, for when GitHub drops or delays the events
-  # above. Off the top of the hour, when scheduled runs are delayed most.
-  schedule:
-    - cron: '7,22,37,52 * * * *'
-  workflow_dispatch:
 
 permissions:
   # Leaving draft has no REST endpoint, only the GraphQL
@@ -70,35 +66,3 @@ jobs:
 
       - name: Mark ready and hand off if every check passed
         run: bash scripts/ready-when-green.sh "$PR"
-
-  # Runs ready-when-green.sh on every open PR labeled `ready-when-green`, so
-  # one whose checks all passed still goes to review when the event that
-  # should have handed it off never arrived. It can race an event run for the
-  # same PR: removing the label claims the hand-off, so only one pings. See
-  # #43.
-  sweep:
-    name: Sweep
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: ready-when-green-sweep
-      cancel-in-progress: false
-    env:
-      GH_TOKEN: ${{ github.token }}
-      WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
-      WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
-    steps:
-      # A scheduled run's payload may not name the default branch.
-      - name: Checkout the default branch's scripts
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch || 'main' }}
-          sparse-checkout: |
-            scripts/ready-when-green.sh
-            scripts/ready-when-green-sweep.sh
-            scripts/ping-review.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Hand off every labeled PR whose checks all passed
-        run: bash scripts/ready-when-green-sweep.sh
