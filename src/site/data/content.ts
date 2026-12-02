@@ -1,4 +1,4 @@
-import type { LabCard } from '../types';
+import type { DemoLink, LabCard } from '../types';
 
 export const siteName = 'Erica Gugliemella';
 export const siteRole = 'Senior UX Engineer, design systems and accessibility';
@@ -50,6 +50,25 @@ export const labCards: LabCard[] = [
     description:
       'A native button with four variants, three sizes, and an icon-only mode.',
     path: '?path=/docs/component-lab-button--docs',
+  },
+];
+
+export const a11yCheckerText =
+  'A CI step that scans every pull request that changes UI with axe and an AI review agent. It posts one report comment with WCAG links, fixes issues on request by ID, and only hands a pull request to review once everything is green. Both example pull requests stay open on purpose.';
+
+/** Example PRs for the accessibility checker, kept open as live demos. */
+export const a11yCheckerExamples: DemoLink[] = [
+  {
+    title: 'Pull request with planted issues',
+    description:
+      'Eight planted problems: what blocks, what should be fixed, and what needs a human look, plus a fix round and the fix log.',
+    href: 'https://github.com/ericag1985/portfolio/pull/32',
+  },
+  {
+    title: 'Pull request that passes',
+    description:
+      'The same content done right, and the all-clear report it gets.',
+    href: 'https://github.com/ericag1985/portfolio/pull/33',
   },
 ];
 
