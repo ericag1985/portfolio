@@ -201,3 +201,6 @@ export const StickerSheet: Story = {
     </Sheet>
   ),
 };
+
+// Demo only: planted lint error for the ready-when-green check.
+const plantedUnused = 1;
