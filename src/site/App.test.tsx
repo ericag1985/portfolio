@@ -183,9 +183,9 @@ test('the accessibility checker links to both example pull requests', () => {
 
   const expected = {
     'Pull request with planted issues (opens in a new tab)':
-      'https://github.com/ericag1985/portfolio/pull/32',
+      'https://github.com/ericag1985/portfolio/pull/49',
     'Pull request that passes (opens in a new tab)':
-      'https://github.com/ericag1985/portfolio/pull/33',
+      'https://github.com/ericag1985/portfolio/pull/50',
   };
 
   for (const [name, href] of Object.entries(expected)) {
