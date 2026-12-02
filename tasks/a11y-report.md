@@ -169,7 +169,10 @@ Rules:
 
 1. Triggers on `pull_request` (opened, synchronize, reopened,
    ready_for_review) with `paths: ['src/**', '.storybook/**']`.
-2. Builds the site and Storybook for the PR and for the base branch.
+2. Builds the site and Storybook for the PR and for the base branch. The
+   base scan is cached by base SHA and scanner hash (`a11y-base.yml` saves
+   one for every push to main), so the base is only built and scanned on a
+   miss. See `tasks/ci-speed.md`.
 3. Runs `a11y:scan` on both, then marks each finding `new`, `existing`, or
    `fixed`.
 4. Runs the Claude agent (`anthropics/claude-code-action`, prompt mode),
