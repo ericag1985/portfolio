@@ -5,9 +5,14 @@
  *
  * Usage: npm run a11y:scan -- [--dist dist] [--out a11y-report/head.json]
  *   [--artifacts a11y-report/snapshots] [--sha <commit>] [--run-url <url>]
+ *   [--concurrency 4]
  *
  * `--artifacts` also saves an accessibility-tree snapshot and a screenshot
  * of every target, for the review agent.
+ *
+ * Both themes run at once, each with `--concurrency` pages. A scan mostly
+ * waits on page loads, so this is about 4× faster than one page at a time.
+ * The output is written in target order, so it doesn't depend on timing.
  */
 import {
   createReadStream,
@@ -42,8 +47,14 @@ const { values: args } = parseArgs({
     artifacts: { type: 'string' },
     sha: { type: 'string', default: process.env.GITHUB_SHA ?? 'local' },
     'run-url': { type: 'string', default: '' },
+    concurrency: { type: 'string', default: '4' },
   },
 });
+
+const concurrency = Number(args.concurrency);
+if (!Number.isInteger(concurrency) || concurrency < 1) {
+  throw new Error(`--concurrency must be a whole number of at least 1.`);
+}
 
 const themes: Theme[] = ['light', 'dark'];
 
@@ -205,6 +216,28 @@ async function a11yTestOff(page: Page): Promise<boolean> {
   });
 }
 
+/**
+ * Waits until Storybook has finished rendering the story, `play` function
+ * included. The network goes quiet before `play` ends, so without this the
+ * scan sees a story mid-interaction, and its axe run can collide with the
+ * one Storybook's a11y addon starts at the end of each render ("Axe is
+ * already running").
+ */
+async function storyRendered(page: Page) {
+  await page.waitForFunction(
+    () => {
+      const phase = (
+        window as unknown as {
+          __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } };
+        }
+      ).__STORYBOOK_PREVIEW__?.currentRender?.phase;
+      return phase === 'finished' || phase === 'errored' || phase === 'aborted';
+    },
+    undefined,
+    { timeout: 15_000 },
+  );
+}
+
 function slug(value: string): string {
   return value
     .toLowerCase()
@@ -267,37 +300,65 @@ async function main() {
     // Lets a machine with a differently versioned Chromium run the scan.
     executablePath: process.env.A11Y_CHROMIUM_PATH || undefined,
   });
+  // One slot per theme and target, filled as pages finish, so the output
+  // keeps the old theme-then-target order. `null` marks a skipped story.
+  const results = new Map<string, RawFinding[] | null>();
+  const slot = (theme: Theme, index: number) => `${theme}:${index}`;
+
+  async function scanTarget(page: Page, theme: Theme, index: number) {
+    const target = targets[index];
+    const isStory = target.kind === 'story';
+    const where: Where = { kind: target.kind, name: target.name };
+    const url = isStory
+      ? `${origin}${siteBase}storybook/iframe.html?id=${encodeURIComponent(target.id ?? '')}&viewMode=story&globals=theme:${theme}`
+      : `${origin}${siteBase}`;
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.waitForSelector(isStory ? '#storybook-root > *' : 'main', {
+      timeout: 15_000,
+    });
+    if (isStory) await storyRendered(page);
+    await page.evaluate(() => document.fonts.ready);
+    if (isStory && (await a11yTestOff(page))) {
+      results.set(slot(theme, index), null);
+      process.stdout.write('-');
+      return;
+    }
+    results.set(
+      slot(theme, index),
+      toFindings(await runAxe(page, isStory), where, theme),
+    );
+    await saveArtifacts(page, `${target.snapshot}-${theme}`, isStory);
+    process.stdout.write('.');
+  }
+
+  async function scanTheme(theme: Theme) {
+    const context = await browser.newContext({
+      colorScheme: theme,
+      viewport: { width: 1280, height: 900 },
+    });
+    let next = 0;
+    const worker = async () => {
+      const page = await context.newPage();
+      while (next < targets.length) await scanTarget(page, theme, next++);
+    };
+    try {
+      await Promise.all(Array.from({ length: concurrency }, worker));
+    } finally {
+      await context.close();
+    }
+  }
+
   const findings: RawFinding[] = [];
   const skipped = new Set<string>();
 
   try {
+    await Promise.all(themes.map(scanTheme));
     for (const theme of themes) {
-      const context = await browser.newContext({
-        colorScheme: theme,
-        viewport: { width: 1280, height: 900 },
+      targets.forEach((target, index) => {
+        const result = results.get(slot(theme, index));
+        if (result === null) skipped.add(target.name);
+        else findings.push(...(result ?? []));
       });
-      const page = await context.newPage();
-      for (const target of targets) {
-        const isStory = target.kind === 'story';
-        const where: Where = { kind: target.kind, name: target.name };
-        const url = isStory
-          ? `${origin}${siteBase}storybook/iframe.html?id=${encodeURIComponent(target.id ?? '')}&viewMode=story&globals=theme:${theme}`
-          : `${origin}${siteBase}`;
-        await page.goto(url, { waitUntil: 'networkidle' });
-        await page.waitForSelector(isStory ? '#storybook-root > *' : 'main', {
-          timeout: 15_000,
-        });
-        await page.evaluate(() => document.fonts.ready);
-        if (isStory && (await a11yTestOff(page))) {
-          skipped.add(target.name);
-          process.stdout.write('-');
-          continue;
-        }
-        findings.push(...toFindings(await runAxe(page, isStory), where, theme));
-        await saveArtifacts(page, `${target.snapshot}-${theme}`, isStory);
-        process.stdout.write('.');
-      }
-      await context.close();
     }
   } finally {
     await browser.close();
