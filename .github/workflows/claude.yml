@@ -57,12 +57,12 @@ jobs:
             --append-system-prompt "Before you push, run npm run format and then npm run lint, and fix anything lint reports. Before you finish, always end the round as AGENTS.md Build step 3 says, even if something is unfinished: update the PR description (tick met criteria, add a Verification section, list anything not done under Not done), then run gh pr edit --add-label ready-when-green. Never run gh pr ready and never add needs-review: the ready-when-green workflow marks the PR ready and hands it to review once every check is green. This applies to build rounds, review fixes, and a11y fix requests alike. Unfinished items go in the description; they never stop these steps."
             --allowedTools "Bash(npm ci),Bash(npm run:*),Bash(npm test),Bash(gh pr view:*),Bash(gh pr edit:*)"
 
-  # Hands the PR off once Claude is done and every check has passed. Nothing
-  # else can after a runner round: Claude's label starts no workflows, and
-  # GitHub starts no workflow_run for the CI and A11y runs on Claude's push,
-  # so ready-when-green.yml never sees them finish. This job waits for those
-  # checks itself. It's a separate job so it runs main's copy of the script,
-  # not anything Claude checked out.
+  # Hands the PR off once Claude is done and every check has passed. Claude's
+  # label starts no workflows, so after a runner round the only other path is
+  # a workflow_run when CI or A11y finishes, which can be late or missing
+  # (it was during a GitHub incident on Dec 2, and #34's never came). This
+  # job waits for the checks itself. It's a separate job so it runs main's
+  # copy of the script, not anything Claude checked out.
   ready:
     name: Ready when green
     needs: claude

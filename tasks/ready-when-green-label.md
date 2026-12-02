@@ -14,12 +14,13 @@ labels last, and CI can finish first. A `labeled` trigger alone doesn't
 cover that, because `claude.yml` labels with `github.token`, and events made
 with it start no workflows.
 
-Worse, on the runner `workflow_run` never fires at all. GitHub starts no
-`workflow_run` for the CI and A11y runs on the runner's own pushes (actor
-`github-actions[bot]`). Every CI run from `ericag1985` got a `Ready when
-green` run within seconds. The two from `github-actions[bot]` (#34 on
-Dec 1, and #41's round-1 fix at 15:59:53 on Dec 2) got none. So after a
-runner round, nothing hands the PR off, whatever the order.
+And after a runner round, the only path left is a `workflow_run` when CI or
+A11y finishes, and that can't be counted on. #34's runner push on Dec 1 got
+none. On Dec 2, #41's round-1 fix (CI green at 15:59:53) got none either,
+but that fell inside a GitHub Actions incident: no `workflow_run`
+deliveries at all after 15:47, even for CI runs from `ericag1985`. Whether
+runner pushes are a special case is unproven. Either way, the runner's
+hand-off shouldn't depend on it.
 
 Also: a person marking a PR ready hands it off through the A11y workflow's
 `Hand off` job, but that workflow only runs for UI changes. A PR without
@@ -117,6 +118,6 @@ All share the concurrency group `ready-when-green-<pr>`.
 ## Decisions
 
 - Erica: fix both the late label and the non-UI ready gap.
-- Erica: after round 1 showed that runner pushes get no `workflow_run`,
+- Erica: after round 1's runner push got no `workflow_run`,
   make whatever changes it takes for runner rounds to hand off. This adds
   `WAIT_SECONDS` and has `claude.yml`'s job wait.

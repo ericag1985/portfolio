@@ -59,9 +59,8 @@ not_yet() {
 }
 
 # With WAIT_SECONDS, checks that haven't all finished are polled until they
-# have, instead of left to the next workflow_run. claude.yml needs this:
-# GitHub starts no workflow_run for runs from the runner's own pushes, so
-# after a runner round nothing else would look again.
+# have, instead of left to the next workflow_run. claude.yml uses this so a
+# runner round's hand-off doesn't depend on a workflow_run arriving.
 while :; do
   pr=$(gh api "repos/$repo/pulls/$PR")
   head=$(jq -r .head.sha <<<"$pr")

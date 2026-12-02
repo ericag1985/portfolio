@@ -76,8 +76,8 @@ the PR description. Scope changes need Erica's OK.
    until the next round. It checks when CI or A11y finishes and when the
    label is added, so it doesn't matter whether the checks or the label come
    last. After a runner Claude round, `claude.yml` waits for the checks
-   itself (up to 25 minutes), because GitHub starts no `workflow_run` for
-   runs on the runner's own pushes.
+   itself (up to 25 minutes), so the hand-off doesn't depend on a
+   `workflow_run` arriving after the runner's push.
 
    A person who marks a PR ready by hand gets the same hand-off: on a UI PR
    from the A11y workflow's `Hand off` job (below), and on any other PR from
