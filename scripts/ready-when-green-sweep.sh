@@ -2,7 +2,7 @@
 # Safety net for ready-when-green.sh: runs it on every open PR labeled
 # `ready-when-green`, so a PR whose checks all passed still goes to review
 # when GitHub drops or delays the event that should have handed it off.
-# Events stay the fast path. See tasks/ready-when-green-sweep.md.
+# Events stay the fast path. See #43.
 #
 # Usage: scripts/ready-when-green-sweep.sh
 #

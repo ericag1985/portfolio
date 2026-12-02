@@ -1,7 +1,7 @@
 name: A11y
 
 # Scans PRs that change UI and posts one accessibility report comment after
-# the review agent finishes. See tasks/a11y-report.md and AGENTS.md.
+# the review agent finishes. See #19 and AGENTS.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -46,32 +46,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node
-        uses: actions/setup-node@v7
+      - name: Setup
+        uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Cached by Playwright version. No --with-deps: the runner already has
-      # the browser's libraries, and the extra fonts it installs (CJK, Thai,
-      # X11) came from an apt mirror that sometimes took minutes.
-      - name: Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        id: playwright-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
-
-      - name: Install Playwright browser
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --only-shell chromium
+          playwright: 'true'
 
       - name: Build PR
         run: npm run build && npm run build-storybook
@@ -88,14 +66,16 @@ jobs:
       # and existing findings are compared like for like. If it fails, every
       # finding counts as new.
       #
-      # The scan is cached by base SHA and a hash of the scanner and
-      # lockfile: a11y-base.yml saves one for every push to main, and a run
-      # that misses saves its own for the PR's later pushes. A PR that
-      # changes the scanner or the axe or Playwright version gets a new key,
-      # so it misses and scans the base itself.
+      # The scan is cached (see .github/actions/a11y-base-key):
+      # a11y-base.yml saves one for every push to main, and a run that misses
+      # saves its own for the PR's later pushes. A PR that changes the
+      # scanner or the axe or Playwright version misses and scans the base
+      # itself.
       - name: Base scan cache key
         id: base-key
-        run: echo "key=a11y-base-${{ hashFiles('scripts/a11y/scan.ts', 'scripts/a11y/findings.ts', 'scripts/a11y/types.ts', 'package-lock.json') }}-$BASE_SHA" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/a11y-base-key
+        with:
+          sha: ${{ github.event.pull_request.base.sha }}
 
       - name: Restore base scan
         id: base-cache
@@ -210,18 +190,21 @@ jobs:
       WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
       WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
     steps:
+      # The default branch's copy, like ready-when-green.yml: this job holds
+      # a write token and the webhook secret.
+      - name: Checkout the default branch's ping script
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/ping-review.sh
+          sparse-checkout-cone-mode: false
+
       - name: Hand off
         run: |
           labels="repos/$GITHUB_REPOSITORY/issues/$PR/labels"
-          # Labels set with github.token can't trigger other workflows, so
-          # the review routine is pinged directly, as claude.yml does.
           to_review() {
             gh api "$labels" -f 'labels[]=needs-review' > /dev/null
-            [ -n "$WEBHOOK_URL" ] || return 0
-            curl -fsS -X POST "$WEBHOOK_URL" \
-              -H "Authorization: $WEBHOOK_AUTH" \
-              -H 'Content-Type: application/json' \
-              -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+            bash scripts/ping-review.sh "$PR"
           }
 
           # Marked ready: no new scan, so the head commit's last one decides.

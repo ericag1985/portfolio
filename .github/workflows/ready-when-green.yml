@@ -7,8 +7,7 @@ name: Ready when green
 # claude.yml also runs it when Claude's run ends, since labels it adds start
 # no workflows. A person marking a non-UI PR ready gets the same hand-off.
 # Every 15 minutes, the Sweep job catches any labeled PR an event missed.
-# The logic is in scripts/ready-when-green.sh. See tasks/ready-when-green.md,
-# tasks/ready-when-green-label.md, and AGENTS.md.
+# The logic is in scripts/ready-when-green.sh. See #31, #41, and AGENTS.md.
 on:
   workflow_run:
     workflows: [CI, A11y]
@@ -60,11 +59,13 @@ jobs:
       WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
       WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
     steps:
-      - name: Checkout the default branch's script
+      - name: Checkout the default branch's scripts
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: scripts/ready-when-green.sh
+          sparse-checkout: |
+            scripts/ready-when-green.sh
+            scripts/ping-review.sh
           sparse-checkout-cone-mode: false
 
       - name: Mark ready and hand off if every check passed
@@ -74,7 +75,7 @@ jobs:
   # one whose checks all passed still goes to review when the event that
   # should have handed it off never arrived. It can race an event run for the
   # same PR: removing the label claims the hand-off, so only one pings. See
-  # tasks/ready-when-green-sweep.md.
+  # #43.
   sweep:
     name: Sweep
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -96,6 +97,7 @@ jobs:
           sparse-checkout: |
             scripts/ready-when-green.sh
             scripts/ready-when-green-sweep.sh
+            scripts/ping-review.sh
           sparse-checkout-cone-mode: false
 
       - name: Hand off every labeled PR whose checks all passed

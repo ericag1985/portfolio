@@ -1,0 +1,43 @@
+name: Setup
+description: >-
+  Node 22 with the npm cache, then npm ci. With playwright 'true', also the
+  Playwright Chromium headless shell. Callers check out first.
+
+inputs:
+  playwright:
+    description: "'true' to restore or install the Playwright browser."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+
+    # Cached by Playwright version. No --with-deps: the runner already has
+    # the browser's libraries, and the extra fonts it installs (CJK, Thai,
+    # X11) came from an apt mirror that sometimes took minutes (#42).
+    - name: Playwright version
+      if: inputs.playwright == 'true'
+      id: playwright
+      shell: bash
+      run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright browser
+      if: inputs.playwright == 'true'
+      id: playwright-cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
+
+    - name: Install Playwright browser
+      if: inputs.playwright == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install --only-shell chromium

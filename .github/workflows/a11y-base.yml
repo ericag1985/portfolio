@@ -2,7 +2,7 @@ name: A11y base
 
 # Scans every push to main and caches the result, so a PR's A11y report can
 # restore its base scan instead of building and scanning the base itself.
-# The key must match the one in a11y.yml. See tasks/faster-checks.md.
+# Both use .github/actions/a11y-base-key. See #42.
 on:
   push:
     branches: [main]
@@ -22,31 +22,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Playwright version
-        id: playwright
-        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browser
-        id: playwright-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
-
-      - name: Install Playwright browser
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --only-shell chromium
+          playwright: 'true'
 
       - name: Base scan cache key
         id: base-key
-        run: echo "key=a11y-base-${{ hashFiles('scripts/a11y/scan.ts', 'scripts/a11y/findings.ts', 'scripts/a11y/types.ts', 'package-lock.json') }}-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/a11y-base-key
+        with:
+          sha: ${{ github.sha }}
 
       # A re-run for the same commit finds the scan already saved.
       - name: Check for a saved scan

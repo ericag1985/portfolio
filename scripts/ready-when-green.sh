@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hands a PR to review once every check on its head commit has passed: marks
 # it ready, swaps `ready-when-green` for `needs-review`, and pings the
-# reviewer. See tasks/ready-when-green.md and tasks/ready-when-green-label.md.
+# reviewer. See #31 and #41.
 #
 # Usage: scripts/ready-when-green.sh <pr-number>
 #
@@ -20,8 +20,8 @@
 #                                 finished run. A failed check stops at once.
 #   POLL_SECONDS                  optional, default 20. Time between polls.
 #
-# Callers run the default branch's copy of this script, never a PR's: the
-# token can write contents (marking ready needs it).
+# Callers run the default branch's copy of this script and ping-review.sh,
+# never a PR's: the token can write contents (marking ready needs it).
 set -euo pipefail
 
 PR=$1
@@ -143,14 +143,7 @@ if has_label needs-review; then
   echo "Already has needs-review."
 else
   gh api "$labels_api" -f 'labels[]=needs-review' > /dev/null
-  # Labels set with github.token can't trigger other workflows, so the
-  # review routine is pinged directly.
-  if [ -n "${WEBHOOK_URL:-}" ]; then
-    curl -fsS -X POST "$WEBHOOK_URL" \
-      -H "Authorization: ${WEBHOOK_AUTH:-}" \
-      -H 'Content-Type: application/json' \
-      -d "{\"repo\":\"$repo\",\"pr\":$PR}"
-  fi
+  bash "$(dirname "$0")/ping-review.sh" "$PR"
 fi
 
 if [ -n "$ready_error" ]; then
