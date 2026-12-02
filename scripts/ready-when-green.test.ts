@@ -166,6 +166,12 @@ describe('ready-when-green.sh, label mode', () => {
     expect(writes).toEqual([]);
   });
 
+  it("doesn't count a head with no checks as green", () => {
+    const { out, writes } = run({ checks: [] });
+    expect(out).toContain('No checks on the head yet');
+    expect(writes).toEqual([]);
+  });
+
   it('waits for the run on the current head', () => {
     const { out, writes } = run({ runSha: 'older' });
     expect(out).toContain('waiting for that run');
@@ -248,6 +254,18 @@ describe('ready-when-green.sh, marked-ready mode', () => {
       checks: [{ name: 'CI', status: 'in_progress', conclusion: null }],
     });
     expect(out).toContain('Added ready-when-green');
+    expect(writes).toEqual([
+      `gh api repos/${repo}/issues/7/labels -f labels[]=ready-when-green`,
+    ]);
+  });
+
+  it('adds only the label when there are no checks yet', () => {
+    const { writes } = run({
+      mode: 'marked-ready',
+      labels: [],
+      draft: false,
+      checks: [],
+    });
     expect(writes).toEqual([
       `gh api repos/${repo}/issues/7/labels -f labels[]=ready-when-green`,
     ]);

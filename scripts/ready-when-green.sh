@@ -82,6 +82,11 @@ pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$checks")
 failed=$(jq -r '[.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) | .name] | join(", ")' <<<"$checks")
 echo "Checks on $head: $(jq length <<<"$checks") total, $pending still running."
 
+if [ "$(jq length <<<"$checks")" -eq 0 ]; then
+  # CI hasn't registered its runs yet (a push just happened). Nothing has been
+  # checked, so this isn't green.
+  not_yet "No checks on the head yet; the first check to finish will run this again."
+fi
 if [ "$pending" -gt 0 ]; then
   not_yet "Waiting: the last check to finish will run this again."
 fi
