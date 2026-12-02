@@ -1,16 +1,28 @@
 name: Ready when green
 
 # Claude ends every round by adding `ready-when-green` instead of marking the
-# PR ready. When CI or A11y finishes, this checks the PR's head commit: once
-# every check on it has passed, the PR is marked ready and handed to review.
-# See tasks/ready-when-green.md and AGENTS.md.
+# PR ready. This checks the PR's head commit: once every check on it has
+# passed, the PR is marked ready and handed to review. It looks when CI or
+# A11y finishes and when the label is added, so the order doesn't matter.
+# claude.yml also runs it when Claude's run ends, since labels it adds start
+# no workflows. A person marking a non-UI PR ready gets the same hand-off.
+# The logic is in scripts/ready-when-green.sh. See tasks/ready-when-green.md,
+# tasks/ready-when-green-label.md, and AGENTS.md.
 on:
   workflow_run:
     workflows: [CI, A11y]
     types: [completed]
+  # pull_request_target, not pull_request: like workflow_run, it runs main's
+  # copy of this file, so no PR can change what runs with this token.
+  pull_request_target:
+    types: [labeled, ready_for_review]
 
 permissions:
-  contents: read
+  # Leaving draft has no REST endpoint, only the GraphQL
+  # markPullRequestReadyForReview mutation, which github.token may call only
+  # with contents: write. Every trigger runs main's copy of this file, and
+  # the job checks out only main's copy of the script: it runs no PR code.
+  contents: write
   checks: read
   pull-requests: write
   issues: write
@@ -19,62 +31,35 @@ jobs:
   ready:
     name: Ready when green
     # workflow_run lists the PR only for same-repo branches, so forks never
-    # get here.
+    # get here; pull_request_target checks it.
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.pull_requests[0] != null
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.pull_requests[0] != null) ||
+      (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.event.action == 'ready_for_review' ||
+          github.event.label.name == 'ready-when-green'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Shared with claude.yml's job of the same name.
     concurrency:
-      group: ready-when-green-${{ github.event.workflow_run.pull_requests[0].number }}
+      group: ready-when-green-${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number }}
       cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      PR: ${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number }}
       RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+      MODE: ${{ github.event.action == 'ready_for_review' && 'marked-ready' || 'label' }}
       WEBHOOK_URL: ${{ secrets.ALICE_REVIEW_WEBHOOK_URL }}
       WEBHOOK_AUTH: ${{ secrets.ALICE_REVIEW_WEBHOOK_AUTH }}
     steps:
+      - name: Checkout the default branch's script
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/ready-when-green.sh
+          sparse-checkout-cone-mode: false
+
       - name: Mark ready and hand off if every check passed
-        run: |
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
-          head=$(jq -r .head.sha <<<"$pr")
-          labels=$(jq -r '[.labels[].name] | join(" ")' <<<"$pr")
-
-          case " $labels " in *" ready-when-green "*) ;; *)
-            echo "No ready-when-green label; nothing to do."; exit 0;; esac
-          if [ "$head" != "$RUN_SHA" ]; then
-            echo "This run was for $RUN_SHA, but the head is now $head; waiting for that run."
-            exit 0
-          fi
-
-          # Every check on the head commit, except this workflow's own.
-          checks=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name != "Ready when green")]')
-          pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$checks")
-          failed=$(jq -r '[.[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) | .name] | join(", ")' <<<"$checks")
-          echo "Checks on $head: $(jq length <<<"$checks") total, $pending still running."
-
-          if [ "$pending" -gt 0 ]; then
-            echo "Waiting: the last check to finish will run this again."
-            exit 0
-          fi
-          if [ -n "$failed" ]; then
-            echo "Not green ($failed); the PR stays as it is."
-            exit 0
-          fi
-
-          if [ "$(jq .draft <<<"$pr")" = "true" ]; then
-            gh pr ready "$PR" --repo "$GITHUB_REPOSITORY"
-          fi
-          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/ready-when-green" > /dev/null
-          case " $labels " in *" needs-review "*)
-            echo "Already has needs-review."; exit 0;; esac
-          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=needs-review' > /dev/null
-          # Labels set with github.token can't trigger other workflows, so
-          # the review routine is pinged directly.
-          [ -n "$WEBHOOK_URL" ] || exit 0
-          curl -fsS -X POST "$WEBHOOK_URL" \
-            -H "Authorization: $WEBHOOK_AUTH" \
-            -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+        run: bash scripts/ready-when-green.sh "$PR"
