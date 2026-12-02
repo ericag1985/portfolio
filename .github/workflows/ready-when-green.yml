@@ -10,7 +10,11 @@ on:
     types: [completed]
 
 permissions:
-  contents: read
+  # Leaving draft has no REST endpoint, only the GraphQL
+  # markPullRequestReadyForReview mutation, which github.token may call only
+  # with contents: write. workflow_run always runs main's copy of this file,
+  # and the job checks out and runs no PR code.
+  contents: write
   checks: read
   pull-requests: write
   issues: write
@@ -64,17 +68,40 @@ jobs:
             exit 0
           fi
 
+          # If marking ready fails, the PR still goes to review: holding it
+          # back would leave it stuck as a draft. The failure is reported
+          # on the PR and the run ends red once the hand-off is done.
+          ready_error=""
           if [ "$(jq .draft <<<"$pr")" = "true" ]; then
-            gh pr ready "$PR" --repo "$GITHUB_REPOSITORY"
+            if ! ready_error=$(gh pr ready "$PR" --repo "$GITHUB_REPOSITORY" 2>&1); then
+              echo "::error::Couldn't mark PR #$PR ready: $ready_error"
+            else
+              ready_error=""
+            fi
           fi
+
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/ready-when-green" > /dev/null
-          case " $labels " in *" needs-review "*)
-            echo "Already has needs-review."; exit 0;; esac
-          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=needs-review' > /dev/null
-          # Labels set with github.token can't trigger other workflows, so
-          # the review routine is pinged directly.
-          [ -n "$WEBHOOK_URL" ] || exit 0
-          curl -fsS -X POST "$WEBHOOK_URL" \
-            -H "Authorization: $WEBHOOK_AUTH" \
-            -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+          case " $labels " in
+            *" needs-review "*) echo "Already has needs-review." ;;
+            *)
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f 'labels[]=needs-review' > /dev/null
+              # Labels set with github.token can't trigger other workflows,
+              # so the review routine is pinged directly.
+              if [ -n "$WEBHOOK_URL" ]; then
+                curl -fsS -X POST "$WEBHOOK_URL" \
+                  -H "Authorization: $WEBHOOK_AUTH" \
+                  -H 'Content-Type: application/json' \
+                  -d "{\"repo\":\"$GITHUB_REPOSITORY\",\"pr\":$PR}"
+              fi
+              ;;
+          esac
+
+          if [ -n "$ready_error" ]; then
+            run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@- > /dev/null <<MSG
+          Every check passed and this PR went to review, but it couldn't be marked ready for review, so it's still a draft. Please mark it ready by hand.
+
+          \`gh pr ready\` said: \`$ready_error\` ([run]($run_url))
+          MSG
+            exit 1
+          fi
